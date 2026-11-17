@@ -292,6 +292,15 @@ namespace TORNPISolution.ViewModels
             }
         }
 
+        /// <summary>右侧明细当前选中的页签：0=烧录信息、1=报文，决定「复制明细」复制哪份</summary>
+        public int DetailTabIndex
+        {
+            get => _detailTabIndex;
+            set => SetProperty(ref _detailTabIndex, value);
+        }
+
+        private int _detailTabIndex;
+
         public bool HasSelectedCard => SelectedCard != null;
 
         /// <summary>本轮已通过的通路数</summary>
@@ -880,10 +889,12 @@ namespace TORNPISolution.ViewModels
 
             try
             {
-                var text = string.Join(Environment.NewLine, card.Trace);
+                var lines = DetailTabIndex == 1 ? card.RawLog : card.Trace;
+                var text = string.Join(Environment.NewLine, lines);
                 if (string.IsNullOrEmpty(text)) text = $"{card.Title} {card.Name}｜{card.StageText}｜{card.Detail}";
                 Clipboard.SetText(text);
-                StatusText = $"已复制 {card.Title} 的明细（{card.Trace.Count} 行），发给厂商时直接贴这份";
+                var what = DetailTabIndex == 1 ? "报文" : "明细";
+                StatusText = $"已复制 {card.Title} 的{what}（{lines.Count} 行），发给厂商时直接贴这份";
             }
             catch (Exception ex)
             {

@@ -288,13 +288,13 @@ namespace TORNPISolution.ViewModels
             OnPropertyChanged(nameof(TeachButtonText));
         }
 
-        /// <summary>把当前判定口径讲成一句：名义角优先取示教值；两轴都判又没示教时，标签里那个角按 Roll 用、Pitch 按 0° 判</summary>
+        /// <summary>把当前判定口径讲成一句：名义角优先取示教值；两轴都判又没示教时，标签角分给实测更接近它的那轴、另一轴按 0° 判</summary>
         private string JudgementCaption(double tolerance)
             => CompareAxis switch
             {
                 AccelAngleJudge.AxisBoth => _service.Taught != null
                     ? $"Roll 与 Pitch 各自比示教角，任一超过 {tolerance:0.#}° 标红"
-                    : $"标签名义角按 Roll 判、Pitch 按 0° 判，任一超过 {tolerance:0.#}° 标红（两轴都想按实测判就先「本姿态置零」）",
+                    : $"标签名义角分给实测更接近它的那轴、另一轴按 0° 判，任一超过 {tolerance:0.#}° 标红（两轴都想按实测判就先「本姿态置零」）",
                 _ => _service.Taught != null
                     ? $"只比 {CompareAxis} 与示教角，相差超过 {tolerance:0.#}° 标红"
                     : $"只比 {CompareAxis} 与标签名义角，相差超过 {tolerance:0.#}° 标红"

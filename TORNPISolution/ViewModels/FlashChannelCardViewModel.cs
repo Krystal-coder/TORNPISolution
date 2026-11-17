@@ -42,6 +42,7 @@ namespace TORNPISolution.ViewModels
         private string _detail = "等待开始";
         private bool? _success;
         private IReadOnlyList<string> _trace = Array.Empty<string>();
+        private IReadOnlyList<string> _rawLog = Array.Empty<string>();
         private string _elapsedText = string.Empty;
 
         public FlashChannelCardViewModel(int channel, FlashChannelSettings settings)
@@ -206,6 +207,13 @@ namespace TORNPISolution.ViewModels
             private set => SetProperty(ref _trace, value);
         }
 
+        /// <summary>这一路与设备的原始往来报文（烧录器是帧十六进制、富芮坤是控制台 stdout），落定后才填</summary>
+        public IReadOnlyList<string> RawLog
+        {
+            get => _rawLog;
+            private set => SetProperty(ref _rawLog, value);
+        }
+
         public string ElapsedText
         {
             get => _elapsedText;
@@ -252,6 +260,7 @@ namespace TORNPISolution.ViewModels
             Percent = report.Percent;
             Detail = report.Detail;
             Trace = report.Trace;
+            RawLog = report.Result?.Trace ?? Array.Empty<string>();
             ElapsedText = report.Elapsed.TotalSeconds >= 0.1 ? $"{report.Elapsed.TotalSeconds:0.#}s" : string.Empty;
             Success = report.Success;
             Stage = report.Stage;      // 放最后：它要触发的派生属性依赖上面几项已经就位
@@ -263,6 +272,7 @@ namespace TORNPISolution.ViewModels
             Percent = -1;
             Detail = "等待开始";
             Trace = Array.Empty<string>();
+            RawLog = Array.Empty<string>();
             ElapsedText = string.Empty;
             Success = null;
             Stage = FlashStage.Idle;

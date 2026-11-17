@@ -136,7 +136,7 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBox Width="60" Style="{StaticResource Style.CfgBox}" Text="{Binding ToleranceText, UpdateSourceTrigger=PropertyChanged}"/>
                             <ComboBox Width="100" Margin="6,0,0,0" Height="30" VerticalContentAlignment="Center"
-                                      ToolTip="选 Roll 或 Pitch 就只判那一轴；选 Roll&amp;Pitch 两轴各自比、任一超差即标红。名义角优先取「本姿态置零」的示教值，没示教时用标签里的角——两轴都判时该角按 Roll 用、Pitch 按 0° 判"
+                                      ToolTip="选 Roll 或 Pitch 就只判那一轴；选 Roll&amp;Pitch 两轴各自比、任一超差即标红。名义角优先取「本姿态置零」的示教值，没示教时用标签里的角——两轴都判时该角分给实测更接近它的那轴、另一轴按 0° 判"
                                       ItemsSource="{Binding CompareAxisOptions}"
                                       SelectedItem="{Binding CompareAxis, Mode=TwoWay}"/>
                             <Button Content="应用判定" Command="{Binding ApplyJudgementCommand}"

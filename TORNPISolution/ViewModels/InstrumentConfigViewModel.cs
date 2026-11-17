@@ -185,7 +185,7 @@ namespace TORNPISolution.ViewModels
         /// <summary>串口被加速度那一轮或整机测试占着时，两枚按钮都不给点</summary>
         private bool CanEditProductionMode => !TestRunState.IsRunning && !_accelCheck.IsPortBusy;
 
-        private string _productionModeText = "「加速度充电检查」连产品串口时自动进这个态、断开时自动退出；这里只给用串口助手手动联调时补发，走已保存的串口参数";
+        private string _productionModeText = "「加速度充电检查」连产品串口时自动进这个态、断开时自动退出；这里只给用串口助手手动联调时补发，走本页当前选中的产品串口参数";
 
         /// <summary>产测模式那两枚按钮下面的一行回执</summary>
         public string ProductionModeText
@@ -200,7 +200,7 @@ namespace TORNPISolution.ViewModels
             try
             {
                 ProductionModeText = $"{(enter ? "进入" : "退出")}产测：发送中…";
-                ProductionModeText = await _accelCheck.ApplyProductionModeAsync(enter);
+                ProductionModeText = await _accelCheck.ApplyProductionModeAsync(enter, Config.Product);
             }
             finally
             {
@@ -218,28 +218,6 @@ namespace TORNPISolution.ViewModels
             try
             {
                 var ports = SerialPort.GetPortNames().Distinct().OrderBy(p => p).ToList();
-
-                // 已保存的串口即使当前未插入也保留在列表中，避免绑定丢失
-                var savedPorts = new[]
-                {
-                    Config.Product.PortName,
-                    Config.PressureTransmitter.PortName,
-                    Config.MassFlowController.PortName,
-                    Config.KangwendaSimulator.PortName,
-                    Config.BPA700Simulator.PortName,
-                    Config.Aecg100Tester.PortName,
-                    Config.NfcReader.PortName,
-                    Config.ElectroacousticTester.PortName,
-                    Config.ElectronicLoad.PortName
-                };
-
-                foreach (var saved in savedPorts)
-                {
-                    if (!string.IsNullOrWhiteSpace(saved) && !ports.Contains(saved))
-                    {
-                        ports.Add(saved);
-                    }
-                }
 
                 AvailablePorts = ports;
                 OnPropertyChanged(nameof(AvailablePorts));

@@ -282,6 +282,7 @@ namespace TORNPISolution.Service.Communication
 
         /// <summary>
         /// 解析 0x60 采样推送帧：payload = uint32 LE 设备序号 + int16 LE X/Y/Z（mg）+ 2 字节未用 + uint32 LE 设备时标。
+        /// 整机装壳后 G-Sensor 朝下、屏幕朝上，平放时重力打在 −Z；这里把 Z 翻正，使平放读 roll/pitch≈0。
         /// 与同码的启动应答靠参数区长度区分（应答不足 <see cref="AccelSamplePayloadBytes"/>）。
         /// </summary>
         public static AccelSample? ParseAccelSample(byte[] payload, DateTime receivedAt)
@@ -293,7 +294,7 @@ namespace TORNPISolution.Service.Communication
                 DeviceSeq = ReadUInt32LE(payload, 0),
                 X = (short)ReadUInt16LE(payload, 4),
                 Y = (short)ReadUInt16LE(payload, 6),
-                Z = (short)ReadUInt16LE(payload, 8),
+                Z = (short)-ReadUInt16LE(payload, 8),
                 ReceivedAt = receivedAt,
             };
         }

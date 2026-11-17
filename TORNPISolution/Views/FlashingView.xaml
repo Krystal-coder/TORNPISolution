@@ -110,6 +110,7 @@
                                        Foreground="{StaticResource Brush.Text.Main}" Margin="6,0,0,0"/>
                         </CheckBox>
                         <Border DockPanel.Dock="Right" Style="{StaticResource Style.CardBadge}"
+                                VerticalAlignment="Center"
                                 Visibility="{Binding HasResult, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Text="{Binding ResultText}" Style="{StaticResource Style.CardBadgeText}"/>
                         </Border>
@@ -354,27 +355,52 @@
                         </StackPanel>
                     </Grid>
 
-                    <TextBlock Grid.Row="1" Margin="14,8,14,0" TextWrapping="Wrap"
-                               DataContext="{Binding SelectedCard}" Text="{Binding Detail}"
-                               FontSize="12" Foreground="{StaticResource Brush.Text.Main}"
-                               Visibility="{Binding DataContext.HasSelectedCard,
-                                            RelativeSource={RelativeSource AncestorType=UserControl},
-                                            Converter={StaticResource BoolToVisibility}}"/>
+                    <!-- 两个页签：烧录信息（阶段说明+时间线）/ 报文（与设备的原始往来） -->
+                    <TabControl Grid.Row="1" Grid.RowSpan="2" Margin="14,8,8,0"
+                                Background="Transparent" BorderThickness="0"
+                                SelectedIndex="{Binding DetailTabIndex, Mode=TwoWay}"
+                                Visibility="{Binding HasSelectedCard, Converter={StaticResource BoolToVisibility}}">
+                        <TabItem Header="烧录信息">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
 
-                    <!-- 时间线 -->
-                    <ScrollViewer x:Name="TraceScroll" Grid.Row="2" Margin="14,8,8,8"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="0"
-                                  Visibility="{Binding HasSelectedCard, Converter={StaticResource BoolToVisibility}}">
-                        <ItemsControl ItemsSource="{Binding SelectedCard.Trace}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="11"
-                                               TextWrapping="NoWrap" Margin="0,1"
-                                               Foreground="{StaticResource Brush.Text.Main}"/>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
+                                <TextBlock Grid.Row="0" Margin="0,8,0,0" TextWrapping="Wrap"
+                                           DataContext="{Binding SelectedCard}" Text="{Binding Detail}"
+                                           FontSize="12" Foreground="{StaticResource Brush.Text.Main}"/>
+
+                                <ScrollViewer x:Name="TraceScroll" Grid.Row="1" Margin="0,8,0,8"
+                                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="0">
+                                    <ItemsControl ItemsSource="{Binding SelectedCard.Trace}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="11"
+                                                           TextWrapping="NoWrap" Margin="0,1"
+                                                           Foreground="{StaticResource Brush.Text.Main}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Grid>
+                        </TabItem>
+
+                        <TabItem Header="报文">
+                            <ScrollViewer Margin="0,8,0,8"
+                                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="0">
+                                <ItemsControl ItemsSource="{Binding SelectedCard.RawLog}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="11"
+                                                       TextWrapping="NoWrap" Margin="0,1"
+                                                       Foreground="{StaticResource Brush.Text.Main}"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </TabItem>
+                    </TabControl>
 
                     <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,14,10">
                         <TextBlock Text="复制整份报文" Style="{StaticResource Style.SubText}"

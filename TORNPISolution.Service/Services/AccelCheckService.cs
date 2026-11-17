@@ -340,7 +340,7 @@ namespace TORNPISolution.Service
         /// 不抢本页常驻口，也不走整机那套 ProductController。
         /// </summary>
         /// <returns>给操作人员看的一句话结果</returns>
-        public async Task<string> ApplyProductionModeAsync(bool enter)
+        public async Task<string> ApplyProductionModeAsync(bool enter, SerialLinkSettings? product = null)
         {
             _log.Info($"{DateTime.Now} Start calling the AccelCheckService.ApplyProductionModeAsync() method . {Environment.NewLine}");
             var name = enter ? "进入产测" : "退出产测";
@@ -350,7 +350,7 @@ namespace TORNPISolution.Service
                 if (TestRunState.IsRunning) return "整机/单板那一轮正在用这个串口，等它跑完再" + name;
 
                 var resp = await Task.Run(() => SendOneShotAsync(
-                    enter ? ProductProtocol.EnterProductionTestMode : ProductProtocol.ExitProductionTestMode, name))
+                    enter ? ProductProtocol.EnterProductionTestMode : ProductProtocol.ExitProductionTestMode, name, product))
                     .ConfigureAwait(false);
 
                 if (resp == null) return $"{name}失败：2 秒内产品没应答，可再点一次";
@@ -379,9 +379,9 @@ namespace TORNPISolution.Service
         }
 
         /// <summary>临时开一条通道发一帧等应答，用完即关：串口动作全在线程池上，不让 UI 线程碰 SerialPort</summary>
-        private async Task<ProductProtocol.ParsedFrame?> SendOneShotAsync(ProductCmd cmd, string commandName)
+        private async Task<ProductProtocol.ParsedFrame?> SendOneShotAsync(ProductCmd cmd, string commandName, SerialLinkSettings? product = null)
         {
-            var channel = new ProductStreamController(_configService.Load().Product);
+            var channel = new ProductStreamController(product ?? _configService.Load().Product);
             try
             {
                 channel.Open();

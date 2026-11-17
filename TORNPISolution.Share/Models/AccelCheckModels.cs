@@ -48,7 +48,7 @@ namespace TORNPISolution.Share.Models
 
     /// <summary>
     /// 加速度姿态角与名义角的比对：判哪一轴由判定角选择决定（Roll / Pitch / Roll&amp;Pitch）
-    /// 名义角优先取本档示教值；没示教时用标签文本里那个角——两轴都判时该角按 Roll 用、Pitch 按 0° 判
+    /// 名义角优先取本档示教值；没示教时用标签文本里那个角——两轴都判时该角分给实测值更接近它的那轴、另一轴按 0° 判
     /// 偏差只比倾角大小，不比方向：实测 −41 对设置 45 记 4°
     /// </summary>
     public static class AccelAngleJudge
@@ -98,7 +98,11 @@ namespace TORNPISolution.Share.Models
                 return new AccelCheckRecord(seq, angleTag, sample, AxisRoll, sample.RollDegrees,
                     null, null, false);
 
-            return Weakest(seq, angleTag, sample, tagAngle, 0, toleranceDegrees);
+            // 标签角不知道在哪个轴上：哪轴实测更接近它就把它分给哪轴，另一轴按 0° 判（按倾角大小比，与偏差口径一致）
+            var rollCloser = Math.Abs(Math.Abs(sample.RollDegrees) - Math.Abs(tagAngle.Value))
+                             <= Math.Abs(Math.Abs(sample.PitchDegrees) - Math.Abs(tagAngle.Value));
+            return Weakest(seq, angleTag, sample,
+                rollCloser ? tagAngle : 0, rollCloser ? 0 : tagAngle, toleranceDegrees);
         }
 
         /// <summary>两轴各自比、取偏差大的那一轴作本条口径；某一轴没有名义角就只按另一轴判</summary>
