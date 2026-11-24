@@ -45,12 +45,6 @@ namespace TORNPISolution.Views
 
         // ==================== 路径浏览 ====================
 
-        private void BrowseWizProApp_Click(object sender, RoutedEventArgs e)
-            => Browse((TextBox)WizProAppBox, "上位机程序", "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*");
-
-        private void BrowseWizProProject_Click(object sender, RoutedEventArgs e)
-            => Browse((TextBox)WizProProjectBox, "工程文件", "所有文件 (*.*)|*.*");
-
         private void BrowseFreqchipTool_Click(object sender, RoutedEventArgs e)
             => Browse((TextBox)FreqchipToolBox, "烧录工具", "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*");
 

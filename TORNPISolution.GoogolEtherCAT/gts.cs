@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 
-namespace TORNPISolution.GoogolEtherCAT
+namespace CGMNPISolution.GoogolEtherCAT
 {
     public class mc
     {
@@ -13,27 +13,27 @@ namespace TORNPISolution.GoogolEtherCAT
         public const short CHANNEL_PCIE = 5;
 
         /*-----------------------------------------------------------*/
-        /* �������                                                  */
+        /* 错误代码                                                  */
         /*-----------------------------------------------------------*/
 
         public const short CMD_SUCCESS = 0;
 
-        public const short CMD_ERROR_READ_LEN = -2;   /* ��ȡ���ݳ��ȴ��� */
-        public const short CMD_ERROR_READ_CHECKSUM = -3;   /* ��ȡ����У��ʹ��� */
+        public const short CMD_ERROR_READ_LEN = -2;   /* 读取数据长度错误 */
+        public const short CMD_ERROR_READ_CHECKSUM = -3;   /* 读取数据校验和错误 */
 
-        public const short CMD_ERROR_WRITE_BLOCK = -4;   /* д�����ݿ���� */
-        public const short CMD_ERROR_READ_BLOCK = -5;   /* ��ȡ���ݿ���� */
+        public const short CMD_ERROR_WRITE_BLOCK = -4;   /* 写入数据块错误 */
+        public const short CMD_ERROR_READ_BLOCK = -5;   /* 读取数据块错误 */
 
-        public const short CMD_ERROR_OPEN = -6;   /* ���豸���� */
-        public const short CMD_ERROR_CLOSE = -6;   /* �ر��豸���� */
-        public const short CMD_ERROR_DSP_BUSY = -7;    /* DSPæ */
+        public const short CMD_ERROR_OPEN = -6;   /* 打开设备错误 */
+        public const short CMD_ERROR_CLOSE = -6;   /* 关闭设备错误 */
+        public const short CMD_ERROR_DSP_BUSY = -7;    /* DSP忙 */
 
-        public const short CMD_LOCK_ERROR = -8;  /*���߳���Դæ*/
+        public const short CMD_LOCK_ERROR = -8;  /*多线程资源忙*/
 
         public const short CMD_ERROR_EXECUTE = 1;
         public const short CMD_ERROR_VERSION_NOT_MATCH = 3;
         public const short CMD_ERROR_PARAMETER = 7;
-        public const short CMD_ERROR_UNKNOWN = 8;   /* ��֧�ֵ�ָ�� */
+        public const short CMD_ERROR_UNKNOWN = 8;   /* 不支持的指令 */
 
 
         public const short MC_NONE = -1;
@@ -158,9 +158,9 @@ namespace TORNPISolution.GoogolEtherCAT
             public short id;
             public int status;
             public uint synchCount;
-            public uint ringNetType;//��������
-            public uint coreStatus;//ģ��˿�״̬
-            public uint scoreDropCount;//ģ��SPORT����ʧ����
+            public uint ringNetType;//网络类型
+            public uint coreStatus;//模块端口状态
+            public uint scoreDropCount;//模块SPORT包丢失个数
             public uint reserve1;
             public uint reserve2;
             public uint reserve3;
@@ -1263,25 +1263,25 @@ namespace TORNPISolution.GoogolEtherCAT
 
         public struct TMoveAbsolutePrmEx
         {
-            public int pos; /*Ŀ��λ��*/
-            public double vel; /*����ٶ�*/
-            public double acc; /*���ٶȣ���λpulse/ms2*/
-            public double dec; /*���ٶȣ���λpulse/ms2*/
-            public short percent; /*S���߰ٷֱ�*/
-            public double velStart; /*����ٶȣ���λpulse/ms*/
-            public double velEnd; /*�յ��ٶȣ���λpulse/ms*/
-            public double accStartPercent; /*���ٶ���ʼ���ٶȰٷֱ�*/
-            public double decEndPercent; /*���ٶ��յ���ٶȰٷֱ�*/
+            public int pos; /*目标位置*/
+            public double vel; /*最大速度*/
+            public double acc; /*加速度，单位pulse/ms2*/
+            public double dec; /*减速度，单位pulse/ms2*/
+            public short percent; /*S曲线百分比*/
+            public double velStart; /*起点速度，单位pulse/ms*/
+            public double velEnd; /*终点速度，单位pulse/ms*/
+            public double accStartPercent; /*加速段起始加速度百分比*/
+            public double decEndPercent; /*减速段终点加速度百分比*/
         }
 
         public struct TMoveVelocityPrm
         {
-            public double vel; /*Ŀ���ٶ�*/
-            public double acc; /*���ٶȣ���λpulse/ms2*/
-            public double dec; /*���ٶȣ���λpulse/ms2*/
-            public double jerkBegin; /*��ʼjerk����λpulse/ms3*/
-            public double jerkEnd; /*����Ŀ���ٶ�ʱ��jerk����λpulse/ms3*/
-            public short direction; /*�˶�����*/
+            public double vel; /*目标速度*/
+            public double acc; /*加速度，单位pulse/ms2*/
+            public double dec; /*减速度，单位pulse/ms2*/
+            public double jerkBegin; /*起始jerk，单位pulse/ms3*/
+            public double jerkEnd; /*到达目标速度时的jerk，单位pulse/ms3*/
+            public short direction; /*运动方向*/
         }
 
         [DllImport("gts.dll")]
@@ -1383,29 +1383,29 @@ namespace TORNPISolution.GoogolEtherCAT
 
         public struct THomePrm
         {
-            public short mode;                      // ����ģʽ
-            public short moveDir;                   // ������������ʱ���˶�����
-            public short indexDir;                  // ����Index��������
-            public short edge;                      // ���ò�����
-            public short triggerIndex;              // �������ô�����
-            public short pad10;					// ����1
-            public short pad11;					// ����1
-            public short pad12;                 // ����1
-            public double velHigh;                  // Home�����ٶ�
-            public double velLow;                   // Index�����ٶ�
+            public short mode;                      // 回零模式
+            public short moveDir;                   // 设置启动搜索时的运动方向
+            public short indexDir;                  // 设置Index搜索方向
+            public short edge;                      // 设置捕获沿
+            public short triggerIndex;              // 用于设置触发器
+            public short pad10;					// 保留1
+            public short pad11;					// 保留1
+            public short pad12;                 // 保留1
+            public double velHigh;                  // Home搜索速度
+            public double velLow;                   // Index搜索速度
             public double acc;
             public double dec;
             public short smoothTime;
-            public short pad20;					// ����2
-            public short pad21;					// ����2
-            public short pad22;                 // ����2
-            public int homeOffset;                // ԭ��ƫ��
-            public int searchHomeDistance;        // Home����������룬Ϊ0��ʾ������
-            public int searchIndexDistance;       // Index����������룬Ϊ0��ʾ������
-            public int escapeStep;                // ���벽��
-            public int pad31;					// ����3
-            public int pad32;					// ����3
-            public int pad33;					// ����3
+            public short pad20;					// 保留2
+            public short pad21;					// 保留2
+            public short pad22;                 // 保留2
+            public int homeOffset;                // 原点偏移
+            public int searchHomeDistance;        // Home最大搜索距离，为0表示不限制
+            public int searchIndexDistance;       // Index最大搜索距离，为0表示不限制
+            public int escapeStep;                // 脱离步长
+            public int pad31;					// 保留3
+            public int pad32;					// 保留3
+            public int pad33;					// 保留3
         }
 
         public struct THomeStatus
@@ -1720,72 +1720,72 @@ namespace TORNPISolution.GoogolEtherCAT
 
         public struct TCrdPrm
         {
-            public short dimension;                              // ����ϵά��
-            public short profile1;                             // ����profile��������
-            public short profile2;                             // ����profile��������
-            public short profile3;                             // ����profile��������
-            public short profile4;                             // ����profile��������
-            public short profile5;                             // ����profile��������
-            public short profile6;                             // ����profile��������
-            public short profile7;                             // ����profile��������
-            public short profile8;                             // ����profile��������
-            public double synVelMax;                             // ���ϳ��ٶ�
-            public double synAccMax;                             // ���ϳɼ��ٶ�
-            public short evenTime;                               // ��С����ʱ��
-            public short setOriginFlag;                          // ����ԭ������ֵ��־,0:Ĭ�ϵ�ǰ�滮λ��Ϊԭ��λ��;1:�û�ָ��ԭ��λ��
-            public int originPos1;                            // �û�ָ����ԭ��λ��
-            public int originPos2;                            // �û�ָ����ԭ��λ��
-            public int originPos3;                            // �û�ָ����ԭ��λ��
-            public int originPos4;                            // �û�ָ����ԭ��λ��
-            public int originPos5;                            // �û�ָ����ԭ��λ��
-            public int originPos6;                            // �û�ָ����ԭ��λ��
-            public int originPos7;                            // �û�ָ����ԭ��λ��
-            public int originPos8;                            // �û�ָ����ԭ��λ��
+            public short dimension;                              // 坐标系维数
+            public short profile1;                             // 关联profile和坐标轴
+            public short profile2;                             // 关联profile和坐标轴
+            public short profile3;                             // 关联profile和坐标轴
+            public short profile4;                             // 关联profile和坐标轴
+            public short profile5;                             // 关联profile和坐标轴
+            public short profile6;                             // 关联profile和坐标轴
+            public short profile7;                             // 关联profile和坐标轴
+            public short profile8;                             // 关联profile和坐标轴
+            public double synVelMax;                             // 最大合成速度
+            public double synAccMax;                             // 最大合成加速度
+            public short evenTime;                               // 最小匀速时间
+            public short setOriginFlag;                          // 设置原点坐标值标志,0:默认当前规划位置为原点位置;1:用户指定原点位置
+            public int originPos1;                            // 用户指定的原点位置
+            public int originPos2;                            // 用户指定的原点位置
+            public int originPos3;                            // 用户指定的原点位置
+            public int originPos4;                            // 用户指定的原点位置
+            public int originPos5;                            // 用户指定的原点位置
+            public int originPos6;                            // 用户指定的原点位置
+            public int originPos7;                            // 用户指定的原点位置
+            public int originPos8;                            // 用户指定的原点位置
         }
 
         public struct TCrdBufOperation
         {
-            public short flag;                                   // ��־�ò岹���Ƿ���IO����ʱ
-            public ushort delay;                         // ��ʱʱ��
-            public short doType;                                 // ������IO������,0:�����IO
-            public ushort doMask;                        // ������IO�������������
-            public ushort doValue;                       // ������IO�����ֵ
-            public ushort dataExt1;     // ����������չ����
-            public ushort dataExt2;     // ����������չ����
+            public short flag;                                   // 标志该插补段是否含有IO和延时
+            public ushort delay;                         // 延时时间
+            public short doType;                                 // 缓存区IO的类型,0:不输出IO
+            public ushort doMask;                        // 缓存区IO的输出控制掩码
+            public ushort doValue;                       // 缓存区IO的输出值
+            public ushort dataExt1;     // 辅助操作扩展数据
+            public ushort dataExt2;     // 辅助操作扩展数据
         }
 
         public struct TCrdData
         {
-            public short motionType;                             // �˶�����,0:ֱ�߲岹,1:Բ���岹
-            public short circlePlat;                             // Բ���岹��ƽ��
-            public int pos1;             // ��ǰ�θ����յ�λ��
-            public int pos2;             // ��ǰ�θ����յ�λ��
-            public int pos3;             // ��ǰ�θ����յ�λ��
-            public int pos4;             // ��ǰ�θ����յ�λ��
-            public int pos5;             // ��ǰ�θ����յ�λ��
-            public int pos6;             // ��ǰ�θ����յ�λ��
-            public int pos7;             // ��ǰ�θ����յ�λ��
-            public int pos8;             // ��ǰ�θ����յ�λ��
-            public double radius;                                  // Բ���岹�İ뾶
-            public short circleDir;                              // Բ����ת����,0:˳ʱ��;1:��ʱ��
-            public double center1;                               // Բ���岹��Բ������
-            public double center2;                               // Բ���岹��Բ������
-            public double vel;                                   // ��ǰ�κϳ�Ŀ���ٶ�
-            public double acc;                                   // ��ǰ�κϳɼ��ٶ�
-            public short velEndZero;                             // ��־��ǰ�ε��յ��ٶ��Ƿ�ǿ��Ϊ0,0:��ǿ��Ϊ0;1:ǿ��Ϊ0
-            public TCrdBufOperation operation;                   // ��������ʱ��IO�ṹ��
+            public short motionType;                             // 运动类型,0:直线插补,1:圆弧插补
+            public short circlePlat;                             // 圆弧插补的平面
+            public int pos1;             // 当前段各轴终点位置
+            public int pos2;             // 当前段各轴终点位置
+            public int pos3;             // 当前段各轴终点位置
+            public int pos4;             // 当前段各轴终点位置
+            public int pos5;             // 当前段各轴终点位置
+            public int pos6;             // 当前段各轴终点位置
+            public int pos7;             // 当前段各轴终点位置
+            public int pos8;             // 当前段各轴终点位置
+            public double radius;                                  // 圆弧插补的半径
+            public short circleDir;                              // 圆弧旋转方向,0:顺时针;1:逆时针
+            public double center1;                               // 圆弧插补的圆心坐标
+            public double center2;                               // 圆弧插补的圆心坐标
+            public double vel;                                   // 当前段合成目标速度
+            public double acc;                                   // 当前段合成加速度
+            public short velEndZero;                             // 标志当前段的终点速度是否强制为0,0:不强制为0;1:强制为0
+            public TCrdBufOperation operation;                   // 缓存区延时和IO结构体
 
-            public double cos1;           // ��ǰ�θ����Ӧ������ֵ
-            public double cos2;           // ��ǰ�θ����Ӧ������ֵ
-            public double cos3;           // ��ǰ�θ����Ӧ������ֵ
-            public double cos4;           // ��ǰ�θ����Ӧ������ֵ
-            public double cos5;           // ��ǰ�θ����Ӧ������ֵ
-            public double cos6;           // ��ǰ�θ����Ӧ������ֵ
-            public double cos7;           // ��ǰ�θ����Ӧ������ֵ
-            public double cos8;           // ��ǰ�θ����Ӧ������ֵ
-            public double velEnd;                                // ��ǰ�κϳ��յ��ٶ�
-            public double velEndAdjust;                          // �����յ��ٶ�ʱ�õ��ı���(ǰհģ��)
-            public double r;                                     // ��ǰ�κϳ�λ����
+            public double cos1;           // 当前段各轴对应的余弦值
+            public double cos2;           // 当前段各轴对应的余弦值
+            public double cos3;           // 当前段各轴对应的余弦值
+            public double cos4;           // 当前段各轴对应的余弦值
+            public double cos5;           // 当前段各轴对应的余弦值
+            public double cos6;           // 当前段各轴对应的余弦值
+            public double cos7;           // 当前段各轴对应的余弦值
+            public double cos8;           // 当前段各轴对应的余弦值
+            public double velEnd;                                // 当前段合成终点速度
+            public double velEndAdjust;                          // 调整终点速度时用到的变量(前瞻模块)
+            public double r;                                     // 当前段合成位移量
         }
 
         public struct TCrdTime
@@ -2471,22 +2471,22 @@ namespace TORNPISolution.GoogolEtherCAT
 
         public struct TCompensate2DTable
         {
-            public short count1;                               // ��������������СֵΪ2
-            public short count2;                               // ��������������СֵΪ2
-            public int posBegin1;                             // ���λ��
-            public int posBegin2;                             // ���λ��
-            public int step1;                                 // ����
-            public int step2;                                 // ����
+            public short count1;                               // 行数和列数，最小值为2
+            public short count2;                               // 行数和列数，最小值为2
+            public int posBegin1;                             // 起点位置
+            public int posBegin2;                             // 起点位置
+            public int step1;                                 // 步长
+            public int step2;                                 // 步长
         }
 
         public struct TCompensate2D
         {
-            public short enable;                                  // 2D����ʹ�ܱ�־
-            public short tableIndex;                              // ��ʹ�õ�2D������
-            public short axisType1;                             // ���������
-            public short axisType2;                             // ���������
-            public short axisIndex1;                            // ���������
-            public short axisIndex2;                            // ���������
+            public short enable;                                  // 2D补偿使能标志
+            public short tableIndex;                              // 所使用的2D补偿表
+            public short axisType1;                             // 查表轴类型
+            public short axisType2;                             // 查表轴类型
+            public short axisIndex1;                            // 查表轴索引
+            public short axisIndex2;                            // 查表轴索引
         }
         [DllImport("gts.dll")]
         public static extern short GT_SetCompensate2DTable(short tableIndex, ref TCompensate2DTable pTable, ref int pData, short extend);
@@ -2693,15 +2693,15 @@ namespace TORNPISolution.GoogolEtherCAT
 
         public struct TPosCompareMode
         {
-            public short mode;                       // FIFOģʽ��Linearģʽ
+            public short mode;                       // FIFO模式；Linear模式
             public short dimension;                  // 1D,2D
-            public short sourceMode;                 // �����������������
-            public short sourceX;                    // X��Ƚ�Դ
-            public short sourceY;                    // Y��Ƚ�Դ
-            public short outputMode;                 // ���ģʽ�����塢��ƽ
-            public short outputCounter;              // ����������Դ
-            public ushort outputPulseWidth;  // ���������ȣ���ƽģʽ��Ч
-            public ushort errorBand;         // ��άλ�ñȽ��������
+            public short sourceMode;                 // 编码器、脉冲计数器
+            public short sourceX;                    // X轴比较源
+            public short sourceY;                    // Y轴比较源
+            public short outputMode;                 // 输出模式：脉冲、电平
+            public short outputCounter;              // 输出脉冲计数源
+            public ushort outputPulseWidth;  // 输出脉冲宽度，电平模式无效
+            public ushort errorBand;         // 二维位置比较输出误差带
         }
 
         public struct TPosCompareLinear
@@ -2746,7 +2746,7 @@ namespace TORNPISolution.GoogolEtherCAT
 
         public struct TPosCompareStatus
         {
-            public ushort mode;      // 0:FIFOģʽ��1��Linearģʽ
+            public ushort mode;      // 0:FIFO模式；1：Linear模式
             public ushort run;
             public ushort space;
             public uint pulseCount;
@@ -2832,9 +2832,9 @@ namespace TORNPISolution.GoogolEtherCAT
 
         public struct TScanInit
         {
-            public int lookAheadNum;             //ǰհ����
-            public double time;                  //ʱ�䳣��
-            public double radiusRatio;           //�������Ƶ��ڲ���
+            public int lookAheadNum;             //前瞻段数
+            public double time;                  //时间常数
+            public double radiusRatio;           //曲率限制调节参数
         }
 
         public struct TScanInfo

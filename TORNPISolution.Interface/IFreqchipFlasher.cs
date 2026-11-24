@@ -16,9 +16,13 @@ namespace TORNPISolution.Interface
         string PortName { get; }
 
         /// <summary>
-        /// 起进程烧这一路：工具回 Ready 后要等芯片复位才能握手，这段等待周期性经 onProgress 报剩余秒数，界面拿它提示操作人员按复位。
+        /// 起进程烧这一路：工具回 Ready 后要等芯片复位才能握手，这段等待周期性经 onProgress 报剩余秒数，界面拿它提示按复位或告知已自动复位。
         /// 烧录失败不抛异常，统一用返回结果的 Success 与错误码表达；取消时进程会被杀掉并往上抛。
         /// </summary>
-        Task<FlashResult> FlashAsync(IProgress<FlashProgress>? onProgress, CancellationToken ct = default);
+        /// <param name="onWaitingReset">"该复位了"那一刻要做的动作：传了就在收到 Ready 时调一次（固高 DO 自动复位由编排给），返回 null 表示脉冲已打出、否则是失败原因；不传就是人工按复位键</param>
+        Task<FlashResult> FlashAsync(
+            IProgress<FlashProgress>? onProgress,
+            Func<string?>? onWaitingReset = null,
+            CancellationToken ct = default);
     }
 }

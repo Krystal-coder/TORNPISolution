@@ -132,7 +132,7 @@ namespace TORNPISolution.Service.Devices
             return null;
         }, ct);
 
-        /// <summary>发 REST 让烧录器复位并自检内部已下载的数据：回 WPKO 表示数据正常可烧，回 WPGN 表示内部数据有问题、必须重新下载工程（此时直接开烧只会整批失败，且报错看不出真因）。</summary>
+        /// <summary>发 REST 让烧录器复位并自检内部已下载的数据：回 WPKO 表示数据正常可烧，回 WPGN 表示内部数据有问题、要用厂商上位机重新下载（跳过这一步直接开烧，它会把残留数据烧完并回成功码，等于整批假合格）。</summary>
         public Task<bool> SelfCheckAsync(CancellationToken ct = default) => Task.Run(() =>
         {
             var client = RequireClient();
@@ -173,7 +173,9 @@ namespace TORNPISolution.Service.Devices
             var trace = new List<string>();
 
             Send(client, StartProgramPayload, trace, ct);
-            onProgress?.Report(new FlashProgress(FlashStage.WaitingReset, -1, "已发出启动烧写，等设备响应"));
+            // WizPro 烧 SPI Flash 不需要目标板复位：这一步已经是"启动烧写"，界面按烧写中显示，
+            // 不要再报 WaitingReset（那会让卡片提示按复位键，现场按了也没用）
+            onProgress?.Report(new FlashProgress(FlashStage.Programming, -1, "已发出启动烧写，等设备响应"));
 
             var deadline = Environment.TickCount64 + _settings.ProgramTimeoutMs;
             while (Environment.TickCount64 < deadline)
@@ -190,10 +192,11 @@ namespace TORNPISolution.Service.Devices
                 if (state1 is StateDone1 or StateDone2 or StateDone3)
                 {
                     FlushTrace(trace);
-                    return state2 == DoneOk
-                        ? FlashResult.Ok($"烧写完成（成功码 0x{state2:X2}）", trace)
-                        : FlashResult.Fail($"烧写失败，错误代码 0x{state2:X2}（厂商未提供错误码对照表，原始帧见明细）",
-                            state2, FlashStage.Failed, trace);
+                    if (state2 == DoneOk) return FlashResult.Ok($"烧写完成（成功码 0x{state2:X2}）", trace);
+
+                    var hint = ErrorHint(state2);
+                    return FlashResult.Fail($"烧写失败，错误代码 0x{state2:X2}{hint}（厂商未提供完整错误码对照表，原始帧见明细）",
+                        state2, FlashStage.Failed, trace);
                 }
 
                 if (state1 == StateStatus)
@@ -204,13 +207,26 @@ namespace TORNPISolution.Service.Devices
                         return FlashResult.Fail("烧录器回 Command Error：这台设备的固件不认这条指令", 0xA3, FlashStage.Failed, trace);
                     }
 
-                    // 座子没芯片 / 芯片被拿走 / 座子锁定：不当失败处理，操作人员补压之后设备还会继续往下走
+                    // 座子没芯片 / 芯片被拿走 / 座子锁定：不当失败处理，操作人员补压之后设备还会继续往下走。
+                    // WizPro 烧 SPI Flash 不需要目标板复位，这里不能报 WaitingReset——那会让卡片提示“按复位键”，现场按了也没用
                     var notice = StatusNotice(data);
                     if (notice != null)
                     {
-                        onProgress?.Report(new FlashProgress(FlashStage.WaitingReset, -1, notice));
-                        _log.Warn($"{_tag} {notice}");
+                        onProgress?.Report(new FlashProgress(FlashStage.Programming, -1, notice));
+                        _log.Info($"{_tag} {notice}");
                     }
+                    continue;
+                }
+
+                // 0x10 的状态码2 为 0x01/0x02 时，这 4 字节是烧录器内部已下载数据的校验和（CRC+ACC / ACC32）：
+                // 拿它和厂商上位机下载完显示的值对一遍，就能确认里面确实是刚下的那一版工程。
+                // 厂商没写这 4 字节的字节序，这里原样带出、不做换算，免得对不上时反过来怀疑数据。
+                if (state1 == StateEnter && state2 is 0x01 or 0x02)
+                {
+                    var label = state2 == 0x02 ? "ACC32" : "CRC+ACC";
+                    var line = $"烧录器内部数据校验和（{label}）：{BitConverter.ToString(data)}";
+                    trace.Add($"RX {line}");
+                    _log.Info($"{_tag} {line}");
                     continue;
                 }
 
@@ -309,8 +325,11 @@ namespace TORNPISolution.Service.Devices
         }
 
         /// <summary>
-        /// 认出一条过程状态帧并取出状态码1、状态码2、4 字节数据：帧里第一个字节是命令字 0xFD，后面依次是状态码1、状态码2、数据 4 字节、校验和。
-        /// 校验不过也照样返回内容——厂商文档的字节数与示例对不齐，宁可收下再记一条日志，不要在这里丢数据。
+        /// 认出一条过程状态帧并取出状态码1、状态码2、4 字节数据。
+        /// 注意 ReadFrame 返回的是**已经去掉首尾 0xC0 并反转义**的内容，帧内布局是：
+        /// [0]=0xFD、[1]=状态码1、[2]=状态码2、[3..6]=数据 4 字节、[7]=校验——偏移比厂家样例（含帧头）整体小 1。
+        /// 旧实现按含帧头的偏移取 frame[1]==0xFD，等于要求状态码1 恰好是 0xFD，所有状态帧都被丢掉，
+        /// 烧写就表现为"发出 APRG 后一直等到超时"。校验不过也照样返回内容，只记一条日志，不丢数据。
         /// </summary>
         private bool TryReadStatus(List<byte> frame, out byte state1, out byte state2, out byte[] data)
         {
@@ -318,22 +337,31 @@ namespace TORNPISolution.Service.Devices
             state2 = 0;
             data = Array.Empty<byte>();
 
-            if (frame.Count < 2 || frame[1] != 0xFD) return false;     // 不是过程状态帧（上电信息长帧等）
-            if (frame.Count < 9)
+            if (frame.Count < 2 || frame[0] != 0xFD) return false;     // 不是过程状态帧（上电信息长帧等）
+            if (frame.Count < 8)
             {
                 _log.Warn($"{_tag} 状态帧只有 {frame.Count} 字节，比文档说的短，原样留着：{Hex(frame)}");
                 return false;
             }
 
-            state1 = frame[2];
-            state2 = frame[3];
-            data = frame.Skip(4).Take(4).ToArray();
+            state1 = frame[1];
+            state2 = frame[2];
+            data = frame.Skip(3).Take(4).ToArray();
 
             if (frame.Sum(b => (int)b) % 256 != 0)
-                _log.Warn($"{_tag} 状态帧累加校验不为 0，仍按内容解析：{Hex(frame)}");
+                _log.Debug($"{_tag} 状态帧累加校验不为 0，仍按内容解析：{Hex(frame)}");
 
             return true;
         }
+
+        /// <summary>结束帧状态码2 失败时补一句现场最常见的排查方向：厂商没给全错误码对照表，这里只做提示、不改判定</summary>
+        private static string ErrorHint(byte state2) => state2 switch
+        {
+            0xE0 => "：芯片没接触或座子空（RV5 里 0xE0 是读芯片校验和的帧，落到结束码多是读不到芯片），先查压紧、方向和排线",
+            0x6F => "：烧录结果 NG（对应状态帧 Prg NG），先看前面擦除/写入有没有告警",
+            0xFF => "：芯片未就绪，重新压紧座子再试",
+            _ => string.Empty,
+        };
 
         /// <summary>状态码1 翻译成界面阶段与文案（文档没列的状态码按进行中处理，原文进 Trace）</summary>
         private static (FlashStage Stage, string Text) DescribeState(byte state1) => state1 switch
@@ -363,9 +391,9 @@ namespace TORNPISolution.Service.Devices
         /// <summary>座子状态里的三种提示：不是错误，但操作人员该知道（补压之后设备会自己往下走）</summary>
         private static string? StatusNotice(byte[] data)
         {
-            if (IsAscii(data, "PCNI")) return "座子里检测到芯片";
-            if (IsAscii(data, "PCSR")) return "芯片被拿开了，等重新压到位";
-            if (IsAscii(data, "LOCK")) return "座子被锁定";
+            if (IsAscii(data, "PCNI")) return "座子里检测到芯片，开始烧写";
+            if (IsAscii(data, "PCSR")) return "芯片被拿开了，压回座子后设备会自动继续（WizPro 不需要按复位键）";
+            if (IsAscii(data, "LOCK")) return "座子被锁定，检查压紧机构或座子方向";
             return null;
         }
 
@@ -373,20 +401,20 @@ namespace TORNPISolution.Service.Devices
             => data.Length >= text.Length
                && System.Text.Encoding.ASCII.GetString(data, 0, text.Length) == text;
 
-        /// <summary>通道号：文档给的两个偏移都取一次，认落在 0~9 的那一个</summary>
+        /// <summary>通道号：文档给的两个偏移（含帧头）去掉帧头后整体 -1，两个位置都试一次，认落在 0~9 的那一个</summary>
         private static int? PickChannelId(List<byte> frame)
         {
-            foreach (var offset in new[] { 8, 9 })
+            foreach (var offset in new[] { 7, 8, 9 })
             {
                 if (frame.Count > offset && frame[offset] is >= 0 and <= 9) return frame[offset];
             }
             return null;
         }
 
-        /// <summary>产品型号与版本：文档说从偏移 26 或 28 开始、0xFF 结束，也允许从偏移 13 起扫 Wiz 字样，三种都试</summary>
+        /// <summary>产品型号与版本：文档偏移（含帧头）去掉帧头后 -1；也保留原偏移与从 12 起扫 Wiz 字样兜底</summary>
         private static string? PickProductInfo(List<byte> frame)
         {
-            foreach (var start in new[] { 26, 28, 13 })
+            foreach (var start in new[] { 25, 27, 12, 26, 28, 13 })
             {
                 if (frame.Count <= start) continue;
 

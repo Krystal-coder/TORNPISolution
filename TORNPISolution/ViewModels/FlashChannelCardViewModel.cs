@@ -9,7 +9,7 @@ namespace TORNPISolution.ViewModels
         /// <summary>还没开始</summary>
         Idle,
 
-        /// <summary>正在跑（下载、自检、擦除、写入、校验）</summary>
+        /// <summary>正在跑（自检、擦除、写入、校验）</summary>
         Running,
 
         /// <summary>在等人做动作（按复位键），需要提示操作人员</summary>
@@ -25,18 +25,29 @@ namespace TORNPISolution.ViewModels
         Skipped,
     }
 
-    /// <summary>
-    /// 烧录页的一张通道卡片：既是配置行（这一路用哪个串口），也是状态行（进度与结果）。
-    /// 两者放同一张卡片、且开烧后锁死串口下拉：现场最容易出的错是盯着通道 3 的结果、实际烧的是配错串口的另一路，挨在一起才能当场看出错位。
-    /// </summary>
-    public class FlashChannelCardViewModel : ViewModelBase
+    /// <summary>阶段到配色的换算：一段（行）和整张卡片（聚合）共用一份口径，两边只会算出的 Stage 不同</summary>
+    internal static class ChannelVisualMapper
     {
-        private readonly FlashChannelSettings _settings;
+        public static ChannelVisual Of(FlashStage stage, bool? success) => stage switch
+        {
+            FlashStage.Succeeded => success == true ? ChannelVisual.Success : ChannelVisual.Failed,
+            FlashStage.Failed => ChannelVisual.Failed,
+            FlashStage.WaitingReset => ChannelVisual.Waiting,
+            FlashStage.Skipped or FlashStage.Canceled => ChannelVisual.Skipped,
+            FlashStage.Idle => ChannelVisual.Idle,
+            _ => ChannelVisual.Running,
+        };
+    }
 
-        private bool _enabled;
-        private bool _selected = true;
-        private bool _isBusy;
-        private bool _useWizProPort;
+    /// <summary>
+    /// 卡片里的一段（一颗芯片）：All 档一张卡片上下两段，各走各的串口、进度与结论。
+    /// 拆段是因为并行时"等芯片复位"和"写入 60%"会在同一行里互相盖掉，两段分开才看得出这一路到底卡在哪一段。
+    /// </summary>
+    public class FlashChannelRowViewModel : ViewModelBase
+    {
+        private readonly Func<string> _portGetter;
+
+        private bool _visible = true;
         private FlashStage _stage = FlashStage.Idle;
         private int _percent = -1;
         private string _detail = "等待开始";
@@ -45,108 +56,33 @@ namespace TORNPISolution.ViewModels
         private IReadOnlyList<string> _rawLog = Array.Empty<string>();
         private string _elapsedText = string.Empty;
 
-        public FlashChannelCardViewModel(int channel, FlashChannelSettings settings)
+        public FlashChannelRowViewModel(FlashAction action, Func<string> portGetter)
         {
-            Channel = channel;
-            _settings = settings;
-            _enabled = settings.Enabled;
-            // 本轮默认跟着"参与整批"走：关掉的那一路没接板子，开烧时也就不替它勾上
-            _selected = settings.Enabled;
-            _wizProPortName = settings.WizProPortName;
-            _freqchipPortName = settings.FreqchipPortName;
+            Action = action;
+            _portGetter = portGetter;
         }
 
-        /// <summary>通道号，就是清单里的行号（第一行是通道 1）</summary>
-        public int Channel { get; }
+        public FlashAction Action { get; }
 
-        public string Title => $"通道 {Channel}";
+        /// <summary>段名（就是这一颗芯片的中文叫法）</summary>
+        public string Title => Action.ToDisplayText();
 
-        /// <summary>位号（配置区可直接改，改完随 flashing.json 一起落盘）</summary>
-        public string Name
+        /// <summary>本轮这一档要不要显示这一段：单独动作只显示自己那一段，All 两段都显示</summary>
+        public bool Visible
         {
-            get => _settings.Name;
-            set
-            {
-                if (_settings.Name == value) return;
-
-                _settings.Name = value;
-                OnPropertyChanged();
-            }
+            get => _visible;
+            set => SetProperty(ref _visible, value);
         }
 
-        /// <summary>这一路是否参与整批（关掉后整批跳过它，单独点名仍可烧）</summary>
-        public bool Enabled
+        /// <summary>这一段用的串口（直接从配置对象现取，配置页改完这里跟着变）</summary>
+        public string PortLabel => _portGetter() switch
         {
-            get => _enabled;
-            set
-            {
-                if (!SetProperty(ref _enabled, value)) return;
-                _settings.Enabled = value;
-            }
-        }
+            { Length: > 0 } port => port,
+            _ => Action == FlashAction.WizProFlash ? "未配烧录器串口" : "未配主控串口",
+        };
 
-        /// <summary>本轮要不要烧这一路</summary>
-        public bool Selected
-        {
-            get => _selected;
-            set => SetProperty(ref _selected, value);
-        }
-
-        private string _wizProPortName;
-
-        /// <summary>本通道烧录器串口（SPI Flash 用）</summary>
-        public string WizProPortName
-        {
-            get => _wizProPortName;
-            set
-            {
-                if (!SetProperty(ref _wizProPortName, value)) return;
-                _settings.WizProPortName = value;
-                OnPropertyChanged(nameof(PortLabel));
-            }
-        }
-
-        private string _freqchipPortName;
-
-        /// <summary>本通道主控烧录串口</summary>
-        public string FreqchipPortName
-        {
-            get => _freqchipPortName;
-            set
-            {
-                if (!SetProperty(ref _freqchipPortName, value)) return;
-                _settings.FreqchipPortName = value;
-                OnPropertyChanged(nameof(PortLabel));
-            }
-        }
-
-        /// <summary>当前动作下这一路实际用哪个口（卡片上直接显示，不必再对照配置页）</summary>
-        public string PortLabel => _useWizProPort
-            ? (string.IsNullOrWhiteSpace(WizProPortName) ? "未配烧录器串口" : WizProPortName)
-            : (string.IsNullOrWhiteSpace(FreqchipPortName) ? "未配主控串口" : FreqchipPortName);
-
-        /// <summary>本轮跑的是哪个动作，决定卡片显示哪个串口</summary>
-        public bool UseWizProPort
-        {
-            get => _useWizProPort;
-            set
-            {
-                if (SetProperty(ref _useWizProPort, value)) OnPropertyChanged(nameof(PortLabel));
-            }
-        }
-
-        /// <summary>开烧中：锁住串口下拉与勾选，避免跑一半改配置</summary>
-        public bool IsBusy
-        {
-            get => _isBusy;
-            set
-            {
-                if (SetProperty(ref _isBusy, value)) OnPropertyChanged(nameof(IsIdle));
-            }
-        }
-
-        /// <summary>没在跑（界面用它控制可编辑性）</summary>
-        public bool IsIdle => !IsBusy;
+        /// <summary>串口改了由卡片叫这一句：段上的口名不是自己的字段，绑定不会自动重算</summary>
+        public void RaisePortChanged() => OnPropertyChanged(nameof(PortLabel));
 
         public FlashStage Stage
         {
@@ -160,6 +96,7 @@ namespace TORNPISolution.ViewModels
                 OnPropertyChanged(nameof(DetailText));
                 OnPropertyChanged(nameof(HasResult));
                 OnPropertyChanged(nameof(Visual));
+                OnPropertyChanged(nameof(IsSettled));
             }
         }
 
@@ -200,14 +137,14 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>这一路的明细时间线（详情页显示它）</summary>
+        /// <summary>这一段的明细时间线</summary>
         public IReadOnlyList<string> Trace
         {
             get => _trace;
             private set => SetProperty(ref _trace, value);
         }
 
-        /// <summary>这一路与设备的原始往来报文（烧录器是帧十六进制、富芮坤是控制台 stdout），落定后才填</summary>
+        /// <summary>这一段与设备的原始往来报文（烧录器是帧十六进制、富芮坤是控制台 stdout），落定后才填</summary>
         public IReadOnlyList<string> RawLog
         {
             get => _rawLog;
@@ -220,6 +157,9 @@ namespace TORNPISolution.ViewModels
             private set => SetProperty(ref _elapsedText, value);
         }
 
+        /// <summary>这一段落定了没（卡片聚合整路状态时吃它）</summary>
+        public bool IsSettled => Stage is FlashStage.Succeeded or FlashStage.Failed or FlashStage.Skipped or FlashStage.Canceled;
+
         public string StageText => Stage.ToDisplayText();
 
         public string PercentText => Percent >= 0 ? $"{Percent}%" : string.Empty;
@@ -227,10 +167,10 @@ namespace TORNPISolution.ViewModels
         /// <summary>进度条用的数值：没给比例时按 0 画，靠 ShowProgress 隐藏整条</summary>
         public double PercentValue => Percent >= 0 ? Math.Clamp(Percent, 0, 100) : 0;
 
-        /// <summary>设备这一歩有没有给出可算的比例</summary>
+        /// <summary>设备这一步有没有给出可算的比例</summary>
         public bool ShowProgress => Percent >= 0;
 
-        /// <summary>结果角标：没结论时显示当前阶段，避免卡片上一片空白</summary>
+        /// <summary>结果角标：没结论时显示当前阶段，避免段上一片空白</summary>
         public string ResultText => Success switch
         {
             true => "PASS",
@@ -241,20 +181,12 @@ namespace TORNPISolution.ViewModels
         /// <summary>是否已有结论：角标只在落定时显示，没落定时阶段文字已经在下面一行写过</summary>
         public bool HasResult => Success != null;
 
-        /// <summary>明细行：与阶段同名的那句不重复写，否则开局"等待开始"会在卡片上重复三遍</summary>
+        /// <summary>明细行：与段名同名的那句不重复写，否则开局"等待开始"会在卡片上重复两遍</summary>
         public string DetailText => Detail == StageText ? string.Empty : Detail;
 
-        public ChannelVisual Visual => Stage switch
-        {
-            FlashStage.Succeeded => ChannelVisual.Success,
-            FlashStage.Failed => Success == true ? ChannelVisual.Success : ChannelVisual.Failed,
-            FlashStage.WaitingReset => ChannelVisual.Waiting,
-            FlashStage.Skipped or FlashStage.Canceled => ChannelVisual.Skipped,
-            FlashStage.Idle => ChannelVisual.Idle,
-            _ => ChannelVisual.Running,
-        };
+        public ChannelVisual Visual => ChannelVisualMapper.Of(Stage, Success);
 
-        /// <summary>把编排发来的一路快照刷到卡片上</summary>
+        /// <summary>把编排发来的一段快照刷进来</summary>
         public void Apply(ChannelFlashReport report)
         {
             Percent = report.Percent;
@@ -278,16 +210,247 @@ namespace TORNPISolution.ViewModels
             Stage = FlashStage.Idle;
         }
 
-        /// <summary>界面侧取消收尾：单路取消会由编排自己发一份 Canceled 快照，但“工程数据下载”被打断时整轮直接抛回来、单路没有快照，这里补上免得卡片停在“下载中”。</summary>
+        /// <summary>界面侧取消收尾：整轮被打断时来不及落定的这一段在这里补上，免得段停在"进行中"</summary>
         public void MarkCanceled()
         {
-            if (Stage is FlashStage.Idle or FlashStage.Succeeded or FlashStage.Failed
-                or FlashStage.Skipped or FlashStage.Canceled) return;
+            if (IsSettled || Stage == FlashStage.Idle) return;
 
-            IsBusy = false;
             Success = false;
             Detail = "已取消";
             Stage = FlashStage.Canceled;
+        }
+    }
+
+    /// <summary>
+    /// 烧录页的一张通道卡片：既是配置行（这一路用哪两个串口），也是状态行（两颗芯片各一段进度与结果）。
+    /// 配置与状态放同一张卡片、且开烧后锁死串口下拉：现场最容易出的错是盯着通道 3 的结果、实际烧的是配错串口的另一路，挨在一起才能当场看出错位。
+    /// 卡片底色与角标是整路的结论：两段里有一段没过，整张卡片就是红的，别让人要看两遍才知道这颗废了。
+    /// </summary>
+    public class FlashChannelCardViewModel : ViewModelBase
+    {
+        private readonly FlashChannelSettings _settings;
+
+        private bool _enabled;
+        private bool _selected = true;
+        private bool _isBusy;
+        private string _wizProPortName;
+        private string _freqchipPortName;
+
+        public FlashChannelCardViewModel(int channel, FlashChannelSettings settings)
+        {
+            Channel = channel;
+            _settings = settings;
+            _enabled = settings.Enabled;
+            // 本轮默认跟着"参与整批"走：关掉的那一路没接板子，开烧时也就不替它勾上
+            _selected = settings.Enabled;
+            _wizProPortName = settings.WizProPortName;
+            _freqchipPortName = settings.FreqchipPortName;
+
+            Rows = new[]
+            {
+                new FlashChannelRowViewModel(FlashAction.WizProFlash, () => WizProPortName),
+                new FlashChannelRowViewModel(FlashAction.FreqchipMcu, () => FreqchipPortName),
+            };
+        }
+
+        /// <summary>通道号，就是清单里的行号（第一行是通道 1）</summary>
+        public int Channel { get; }
+
+        public string Title => $"通道 {Channel}";
+
+        /// <summary>两颗芯片各一段：All 档卡片上下两行，单独动作由 <see cref="SetPhases"/> 只留一段</summary>
+        public IReadOnlyList<FlashChannelRowViewModel> Rows { get; }
+
+        /// <summary>本轮这一档实际在显示的段（聚合整路状态只看这些，没显示的一段不该把结论拖成"进行中"）</summary>
+        private List<FlashChannelRowViewModel> ActiveRows => Rows.Where(r => r.Visible).ToList();
+
+        /// <summary>位号（配置区可直接改，改完随 flashing.json 一起落盘）</summary>
+        public string Name
+        {
+            get => _settings.Name;
+            set
+            {
+                if (_settings.Name == value) return;
+
+                _settings.Name = value;
+                OnPropertyChanged();
+            }
+        }
+
+        /// <summary>这一路是否参与整批（关掉后整批跳过它，单独点名仍可烧）</summary>
+        public bool Enabled
+        {
+            get => _enabled;
+            set
+            {
+                if (!SetProperty(ref _enabled, value)) return;
+                _settings.Enabled = value;
+            }
+        }
+
+        /// <summary>本轮要不要烧这一路</summary>
+        public bool Selected
+        {
+            get => _selected;
+            set => SetProperty(ref _selected, value);
+        }
+
+        /// <summary>本通道烧录器串口（SPI Flash 用）</summary>
+        public string WizProPortName
+        {
+            get => _wizProPortName;
+            set
+            {
+                if (!SetProperty(ref _wizProPortName, value)) return;
+                _settings.WizProPortName = value;
+                Rows[0].RaisePortChanged();
+            }
+        }
+
+        /// <summary>本通道主控烧录串口（富芮坤用）</summary>
+        public string FreqchipPortName
+        {
+            get => _freqchipPortName;
+            set
+            {
+                if (!SetProperty(ref _freqchipPortName, value)) return;
+                _settings.FreqchipPortName = value;
+                Rows[1].RaisePortChanged();
+            }
+        }
+
+        /// <summary>本轮扫入的产品条码（扫码枪回车录入；启用条码校验时为空不允许开烧）</summary>
+        public string Barcode
+        {
+            get => _settings.Barcode;
+            set
+            {
+                if (_settings.Barcode == value) return;
+                _settings.Barcode = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(BarcodeText));
+            }
+        }
+
+        /// <summary>卡片上显示的条码文本：没扫时显示“未扫码”，与通道/串口同一行文风格，不放输入框</summary>
+        public string BarcodeText => string.IsNullOrWhiteSpace(_settings.Barcode) ? "未扫码" : _settings.Barcode;
+
+        private bool _barcodeVisible;
+
+        /// <summary>是否显示条码输入框：跟随配置里的“启用条码校验”，关掉时完全不影响现有流程</summary>
+        public bool BarcodeVisible
+        {
+            get => _barcodeVisible;
+            set => SetProperty(ref _barcodeVisible, value);
+        }
+
+        /// <summary>开烧中：锁住串口下拉与勾选，避免跑一半改配置</summary>
+        public bool IsBusy
+        {
+            get => _isBusy;
+            set
+            {
+                if (SetProperty(ref _isBusy, value)) OnPropertyChanged(nameof(IsIdle));
+            }
+        }
+
+        /// <summary>没在跑（界面用它控制可编辑性）</summary>
+        public bool IsIdle => !IsBusy;
+
+        // ==================== 整路聚合状态 ====================
+
+        /// <summary>
+        /// 这一路本轮的状态：有一段没过就是没过（已经废掉的路要当场发红，不能跟着另一段一起显示"进行中"）；
+        /// 都落定了看结论；还没落定的取在跑的那一段，其中"等芯片复位"优先——汇总行按它算等人按复位。
+        /// </summary>
+        public FlashStage Stage
+        {
+            get
+            {
+                var rows = ActiveRows;
+                if (rows.Count == 0) return FlashStage.Idle;
+
+                if (rows.Any(r => r.Stage == FlashStage.Failed)) return FlashStage.Failed;
+                if (rows.All(r => r.IsSettled))
+                {
+                    if (rows.All(r => r.Success == true)) return FlashStage.Succeeded;
+                    // 整路没烧（两段都是跳过）不能被算成失败，汇总那边按"跳过"归档
+                    if (rows.All(r => r.Stage == FlashStage.Skipped)) return FlashStage.Skipped;
+                    return rows.Any(r => r.Stage == FlashStage.Canceled) ? FlashStage.Canceled : FlashStage.Failed;
+                }
+
+                var pending = rows.Where(r => !r.IsSettled && r.Stage != FlashStage.Idle).ToList();
+                if (pending.Count == 0) return FlashStage.Idle;
+                return (pending.FirstOrDefault(r => r.Stage == FlashStage.WaitingReset) ?? pending[0]).Stage;
+            }
+        }
+
+        /// <summary>整路结论：显示出来的每一段都落定且都过才算过；有一段没过就是没过；还有段在跑就是 null</summary>
+        public bool? Success
+        {
+            get
+            {
+                var rows = ActiveRows;
+                if (rows.Count == 0 || rows.Any(r => !r.IsSettled)) return null;
+                return rows.All(r => r.Success == true);
+            }
+        }
+
+        /// <summary>结果角标：没结论时显示当前阶段，避免卡片上一片空白</summary>
+        public string ResultText => Success switch
+        {
+            true => "PASS",
+            false => "FAIL",
+            _ => Stage.ToDisplayText(),
+        };
+
+        /// <summary>是否已有结论：角标只在落定时显示，没落定时段上已经把阶段写过了</summary>
+        public bool HasResult => Success != null;
+
+        public ChannelVisual Visual => ChannelVisualMapper.Of(Stage, Success);
+
+        /// <summary>本轮这一档显示哪几段（单独动作一段、All 两段），换动作与开轮前调用</summary>
+        public void SetPhases(IReadOnlyList<FlashAction> phases)
+        {
+            foreach (var row in Rows) row.Visible = phases.Contains(row.Action);
+
+            RaiseAggregate();
+        }
+
+        /// <summary>把编排发来的快照按动作分到对应那一段上</summary>
+        public void Apply(ChannelFlashReport report)
+        {
+            var row = Rows.FirstOrDefault(r => r.Action == report.Action);
+            if (row == null) return;
+
+            row.Apply(report);
+            RaiseAggregate();
+        }
+
+        /// <summary>清成未开始（换动作、或新一轮开始前）</summary>
+        public void Reset()
+        {
+            foreach (var row in Rows) row.Reset();
+            RaiseAggregate();
+        }
+
+        /// <summary>界面侧取消收尾：单路取消由编排发 Canceled 快照，整轮被打断时来不及落定的这几段在这里补上，免得卡片停在"进行中"。</summary>
+        public void MarkCanceled()
+        {
+            foreach (var row in Rows) row.MarkCanceled();
+
+            IsBusy = false;
+            RaiseAggregate();
+        }
+
+        /// <summary>段上的状态变了，卡片这一路的结论要重算：底色、角标、汇总计数都吃它</summary>
+        private void RaiseAggregate()
+        {
+            OnPropertyChanged(nameof(Stage));
+            OnPropertyChanged(nameof(Success));
+            OnPropertyChanged(nameof(ResultText));
+            OnPropertyChanged(nameof(HasResult));
+            OnPropertyChanged(nameof(Visual));
         }
     }
 }

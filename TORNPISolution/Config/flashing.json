@@ -49,17 +49,17 @@
       "FreqchipPortName": ""
     }
   ],
+  "EnablePhaseOverlap": false,
+  "PhaseOverlapSeconds": 5,
+  "UseGoogolReset": false,
+  "ResetPulseMs": 100,
   "WizPro": {
-    "AppPath": "",
-    "ProjectPath": "",
-    "CloseAppAfterDownload": true,
-    "DownloadTimeoutMs": 30000,
-    "SelfCheckBeforeProgram": true,
     "BaudRate": 1000000,
     "DataBits": 8,
     "StopBits": 2,
     "ResponseTimeoutMs": 5000,
-    "ProgramTimeoutMs": 120000
+    "ProgramTimeoutMs": 120000,
+    "SelfCheckBeforeProgram": true
   },
   "Freqchip": {
     "ToolPath": "",

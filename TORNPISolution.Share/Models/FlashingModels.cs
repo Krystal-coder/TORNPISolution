@@ -34,9 +34,6 @@ namespace TORNPISolution.Share.Models
         /// <summary>还没开始</summary>
         Idle,
 
-        /// <summary>把工程数据下载进烧录器内部 Flash（调厂商上位机命令行，等它生成结果文件）</summary>
-        Downloading,
-
         /// <summary>让烧录器复位自检，等它回数据正常可烧</summary>
         SelfChecking,
 

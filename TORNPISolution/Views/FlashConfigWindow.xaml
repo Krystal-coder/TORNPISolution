@@ -88,59 +88,11 @@
                                 <TextBlock Text="SPI Flash 烧录（迈斯威志 WizPro）"
                                            Style="{StaticResource Style.GroupTitle}" Margin="0,0,0,4"/>
 
-                                <TextBlock Text="工具与工程" Style="{StaticResource Style.SectionTitle}"/>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="18"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock Text="上位机 APP" Style="{StaticResource Style.CellLabel}"/>
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Right" Content="浏览" Style="{StaticResource Style.ToolButton}"
-                                                    Margin="8,0,0,0" Click="BrowseWizProApp_Click"/>
-                                            <TextBox x:Name="WizProAppBox" Style="{StaticResource Style.CfgBox}"
-                                                     Text="{Binding Config.WizPro.AppPath, UpdateSourceTrigger=PropertyChanged}"/>
-                                        </DockPanel>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2">
-                                        <TextBlock Text="工程文件" Style="{StaticResource Style.CellLabel}"/>
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Right" Content="浏览" Style="{StaticResource Style.ToolButton}"
-                                                    Margin="8,0,0,0" Click="BrowseWizProProject_Click"/>
-                                            <TextBox x:Name="WizProProjectBox" Style="{StaticResource Style.CfgBox}"
-                                                     Text="{Binding Config.WizPro.ProjectPath, UpdateSourceTrigger=PropertyChanged}"/>
-                                        </DockPanel>
-                                    </StackPanel>
-                                </Grid>
-
-                                <TextBlock Text="行为开关" Style="{StaticResource Style.SectionTitle}"/>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="18"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <CheckBox Style="{StaticResource Style.CfgCheck}"
-                                                  IsChecked="{Binding Config.WizPro.CloseAppAfterDownload}"
-                                                  Content="下载完自动关掉上位机"/>
-                                        <TextBlock Style="{StaticResource Style.HintWrap}" Margin="0,4,0,0"
-                                                   Text="下载完让 APP 自己退出：不带这一项，APP 不退出就不生成 ResDW.Txt，下载结果永远等不到"/>
-                                    </StackPanel>
-                                    <CheckBox Grid.Column="2" Style="{StaticResource Style.CfgCheck}" VerticalAlignment="Top"
-                                              IsChecked="{Binding Config.WizPro.SelfCheckBeforeProgram}"
-                                              Content="烧前先复位自检（回 WPGN 说明内部数据异常，要重新下载）"/>
-                                </Grid>
+                                <TextBlock Style="{StaticResource Style.HintWrap}" Margin="0,0,0,6"
+                                           Text="工程数据由厂商上位机下载进烧录器，本程序只负责启动烧写；每路开完串口要不要先做一次复位自检，在「烧录设置」页里勾。"/>
 
                                 <TextBlock Text="超时" Style="{StaticResource Style.SectionTitle}"/>
-                                <UniformGrid Columns="4">
-                                    <StackPanel Margin="0,0,18,0">
-                                        <TextBlock Text="下载超时ms" Style="{StaticResource Style.CellLabel}"/>
-                                        <TextBox Style="{StaticResource Style.CfgBox}"
-                                                 Text="{Binding Config.WizPro.DownloadTimeoutMs, Converter={StaticResource Num}}"/>
-                                    </StackPanel>
+                                <UniformGrid Columns="3">
                                     <StackPanel Margin="0,0,18,0">
                                         <TextBlock Text="指令超时ms" Style="{StaticResource Style.CellLabel}"/>
                                         <TextBox Style="{StaticResource Style.CfgBox}"
@@ -360,7 +312,66 @@
                 </Grid>
             </TabItem>
 
-            <!-- 页签三：本机串口与探测 -->
+            <!-- 页签三：这一轮怎么跑（自检、两段并行、主控复位方式）——都是改变流程先后的开关，和参数不是一回事，单独一页 -->
+            <TabItem Header="烧录设置">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="10,2,4,10">
+                        <Border Style="{StaticResource Style.PanelCard}" Padding="22,16">
+                            <StackPanel>
+                                <TextBlock Text="SPI Flash 烧录器" Style="{StaticResource Style.GroupTitle}" Margin="0,0,0,8"/>
+
+                                <CheckBox Style="{StaticResource Style.CfgCheck}"
+                                          IsChecked="{Binding Config.WizPro.SelfCheckBeforeProgram}"
+                                          Content="启动烧写前先做一次烧录器复位自检（REST）"/>
+                                <TextBlock Style="{StaticResource Style.HintWrap}" Margin="22,6,0,0"
+                                           Text="工程数据是厂商上位机下载进烧录器的，本程序不知道里面现在是哪一版：自检能当场把旧数据拦下来。不勾就直接发启动烧写，快一点，但万一里面还是上一版，它会把残留烧完照样回成功码，整批看着全 PASS 实则没更新——只有确认过内部数据就是当轮版本时才建议关。"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Style.PanelCard}" Padding="22,16" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="All 档的时间切换" Style="{StaticResource Style.GroupTitle}" Margin="0,0,0,8"/>
+
+                                <CheckBox x:Name="OverlapCheck" Style="{StaticResource Style.CfgCheck}"
+                                          IsChecked="{Binding Config.EnablePhaseOverlap}"
+                                          Content="启用时间切换：整批起 SPI Flash 后隔若干秒就起主控，两段同时在跑"/>
+                                <StackPanel Orientation="Horizontal" Margin="22,8,0,0">
+                                    <TextBlock Text="间隔秒数" Style="{StaticResource Style.CellLabel}" VerticalAlignment="Center"/>
+                                    <TextBox Style="{StaticResource Style.CfgBox}" Width="70" Margin="8,0,0,0"
+                                             VerticalAlignment="Center" IsEnabled="{Binding IsChecked, ElementName=OverlapCheck}"
+                                             Text="{Binding Config.PhaseOverlapSeconds, Converter={StaticResource Num}}"/>
+                                    <TextBlock Style="{StaticResource Style.SubText}" VerticalAlignment="Center" Margin="8,0,0,0"
+                                               Text="从整批发出 Flash 启动算起，固定间隔；Flash 提前烧完也不会让主控提前起"/>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Style.HintWrap}" Margin="22,6,0,0"
+                                           Text="不勾就是原流程：整批 Flash 全部落定后，再把通过的那几路整批烧主控。能并行的前提是主控的 boot 程序不在本轮新写的 Flash 内容里（现场已确认）；一旦依赖，并行就是在烧上一版，必须关掉这一项。并行时主控段不再挑 Flash 通过的几路，八路一起起；某一路 Flash 已经不过，卡片照样发红，另一段继续跑完。"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Style.PanelCard}" Padding="22,16" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="主控复位方式" Style="{StaticResource Style.GroupTitle}" Margin="0,0,0,8"/>
+
+                                <CheckBox Style="{StaticResource Style.CfgCheck}"
+                                          IsChecked="{Binding Config.UseGoogolReset}"
+                                          Content="用固高 IO 卡的 DO 自动复位（不勾就由人工按这一路的复位键）"/>
+                                <StackPanel Orientation="Horizontal" Margin="22,8,0,0">
+                                    <TextBlock Text="复位脉宽ms" Style="{StaticResource Style.CellLabel}" VerticalAlignment="Center"/>
+                                    <TextBox Style="{StaticResource Style.CfgBox}" Width="70" Margin="8,0,0,0"
+                                             VerticalAlignment="Center"
+                                             Text="{Binding Config.ResetPulseMs, Converter={StaticResource Num}}"/>
+                                    <TextBlock Style="{StaticResource Style.SubText}" VerticalAlignment="Center" Margin="8,0,0,0"
+                                               Text="高电平保持多久再拉低；工装点位：D000~D007 对应 RST1~RST8"/>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Style.HintWrap}" Margin="22,6,0,0"
+                                           Text="芯片只在一上电那一刻用内部 boot 找烧录工具，所以顺序是先起工具（它回 Ready）再复位。勾上后每路在自己的工具报 Ready 时拉一下对应的 DO；开轮前会先初始化固高卡，初始化不成会提示并退回人工按复位。DO 写失败不做特殊处理，那一路会照原样报握手超时。烧录页顶上也有同一个开关，调试时随手切。"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- 页签四：本机串口与探测 -->
             <TabItem Header="串口与探测">
                 <Grid Margin="10,2,4,10">
                     <Grid.RowDefinitions>

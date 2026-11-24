@@ -8,6 +8,10 @@
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              mc:Ignorable="d"
              FontFamily="Microsoft YaHei UI"
+             Focusable="True" FocusVisualStyle="{x:Null}"
+             Loaded="OnScanHostLoaded"
+             PreviewTextInput="OnScanTextInput"
+             PreviewKeyDown="OnScanKeyDown"
              d:DataContext="{d:DesignInstance Type=viewModels:FlashingViewModel}"
              d:DesignHeight="720" d:DesignWidth="1400">
 
@@ -99,6 +103,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
@@ -116,31 +121,101 @@
                         </Border>
                     </DockPanel>
 
-                    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,4,0,0">
-                        <TextBlock Text="{Binding Name}" Style="{StaticResource Style.CardField}"/>
-                        <TextBlock Text="·" Style="{StaticResource Style.CardField}" Margin="4,0"/>
-                        <TextBlock Text="{Binding PortLabel}" Style="{StaticResource Style.CardField}" FontWeight="SemiBold"/>
-                    </StackPanel>
+                    <TextBlock Grid.Row="1" Margin="0,4,0,0" Text="{Binding Name}"
+                               Style="{StaticResource Style.CardField}"/>
 
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,6,0,0">
-                        <TextBlock Text="{Binding StageText}" FontSize="12" VerticalAlignment="Center"
-                                   Foreground="{StaticResource Brush.Text.Main}"/>
-                        <TextBlock Text="{Binding PercentText}" FontSize="12" FontWeight="Bold" Margin="8,0,0,0"
-                                   VerticalAlignment="Center" Foreground="{StaticResource Brush.Primary}"/>
-                        <TextBlock Text="{Binding ElapsedText}" Style="{StaticResource Style.CardField}" Margin="8,0,0,0"/>
-                    </StackPanel>
+                    <!-- 条码：加在位号下面，样式与其他行文一致；扫码枪扫到页头输入框后回车，自动填到当前选中通道 -->
+                    <TextBlock Grid.Row="2" Margin="0,4,0,0" Style="{StaticResource Style.CardField}"
+                               Text="{Binding BarcodeText}" TextTrimming="CharacterEllipsis"
+                               Visibility="{Binding BarcodeVisible, Converter={StaticResource BoolToVisibility}}"
+                               ToolTip="扫码枪扫入后回车，条码会写到当前选中的通道；启用条码校验时，没有条码不允许开烧"/>
 
-                    <ProgressBar Grid.Row="3" Height="6" Minimum="0" Maximum="100" Margin="0,6,0,0"
-                                 VerticalAlignment="Top" BorderThickness="0"
-                                 Value="{Binding PercentValue, Mode=OneWay}"
-                                 Foreground="{StaticResource Brush.Primary}" Background="#E4E9F0"
-                                 Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVisibility}}"/>
-
-                    <TextBlock Grid.Row="3" Margin="0,18,0,0" VerticalAlignment="Top" FontSize="11"
-                               TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis"
-                               Foreground="{StaticResource Brush.Text.Sub}" Text="{Binding DetailText}"/>
+                    <!-- 两颗芯片各一行：All 档上下两段同时跑，合在一行里"等芯片复位"会被另一段的"写入 60%"盖掉，看不出这一路卡在哪 -->
+                    <ItemsControl Grid.Row="3" ItemsSource="{Binding Rows}" Margin="0,6,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="0,0,0,5"
+                                            Visibility="{Binding Visible, Converter={StaticResource BoolToVisibility}}">
+                                    <DockPanel LastChildFill="False">
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource Style.CardBadge}"
+                                                VerticalAlignment="Center"
+                                                Visibility="{Binding HasResult, Converter={StaticResource BoolToVisibility}}">
+                                            <TextBlock Text="{Binding ResultText}" Style="{StaticResource Style.CardBadgeText}"/>
+                                        </Border>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding ElapsedText}"
+                                                   Style="{StaticResource Style.CardField}" VerticalAlignment="Center"/>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding PercentText}" FontSize="11"
+                                                   FontWeight="Bold" Margin="6,0,0,0" VerticalAlignment="Center"
+                                                   Foreground="{StaticResource Brush.Primary}"/>
+                                        <TextBlock DockPanel.Dock="Left" Text="{Binding Title}" FontSize="11"
+                                                   FontWeight="SemiBold" VerticalAlignment="Center"
+                                                   Foreground="{StaticResource Brush.Text.Sub}"/>
+                                        <TextBlock DockPanel.Dock="Left" Text="{Binding PortLabel}"
+                                                   Style="{StaticResource Style.CardField}"
+                                                   Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                        <TextBlock DockPanel.Dock="Left" Text="{Binding StageText}" FontSize="11"
+                                                   Margin="6,0,0,0" VerticalAlignment="Center"
+                                                   Foreground="{StaticResource Brush.Text.Main}"/>
+                                    </DockPanel>
+                                    <ProgressBar Height="5" Minimum="0" Maximum="100" Margin="0,3,0,0"
+                                                 BorderThickness="0" Value="{Binding PercentValue, Mode=OneWay}"
+                                                 Foreground="{StaticResource Brush.Primary}" Background="#E4E9F0"
+                                                 Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVisibility}}"/>
+                                    <TextBlock Margin="0,3,0,0" FontSize="11" TextWrapping="Wrap"
+                                               MaxHeight="30" TextTrimming="CharacterEllipsis"
+                                               Foreground="{StaticResource Brush.Text.Sub}" Text="{Binding DetailText}"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </Grid>
             </Border>
+        </DataTemplate>
+
+        <!-- 明细页里的一段（一颗芯片）：All 档一页里上下两块，各带各的串口、阶段与时间线 -->
+        <DataTemplate x:Key="Tpl.RowInfoSection" DataType="viewModels:FlashChannelRowViewModel">
+            <StackPanel Margin="0,0,0,12"
+                        Visibility="{Binding Visible, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel LastChildFill="False">
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding ElapsedText}" Style="{StaticResource Style.SubText}"/>
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding Title}" FontSize="12" FontWeight="Bold"
+                               Foreground="{StaticResource Brush.Text.Main}"/>
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding PortLabel}" Style="{StaticResource Style.SubText}" Margin="8,0,0,0"/>
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding StageText}" Style="{StaticResource Style.SubText}" Margin="8,0,0,0"/>
+                </DockPanel>
+                <TextBlock Margin="0,2,0,4" TextWrapping="Wrap" FontSize="12"
+                           Foreground="{StaticResource Brush.Text.Main}" Text="{Binding Detail}"/>
+                <ItemsControl ItemsSource="{Binding Trace}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="11"
+                                       TextWrapping="NoWrap" Margin="0,1"
+                                       Foreground="{StaticResource Brush.Text.Main}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="Tpl.RowRawSection" DataType="viewModels:FlashChannelRowViewModel">
+            <StackPanel Margin="0,0,0,12"
+                        Visibility="{Binding Visible, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel LastChildFill="False">
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding ElapsedText}" Style="{StaticResource Style.SubText}"/>
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding Title}" FontSize="12" FontWeight="Bold"
+                               Foreground="{StaticResource Brush.Text.Main}"/>
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding PortLabel}" Style="{StaticResource Style.SubText}" Margin="8,0,0,0"/>
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding RawLog}" Margin="0,2,0,0">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="11"
+                                       TextWrapping="NoWrap" Margin="0,1"
+                                       Foreground="{StaticResource Brush.Text.Main}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
         </DataTemplate>
 
 
@@ -185,6 +260,13 @@
                     <RadioButton GroupName="FlashJob" IsChecked="{Binding IsFreqchipJob}"
                                  IsEnabled="{Binding IsIdle}" VerticalContentAlignment="Center"
                                  Content="烧富芮坤" FontSize="13"/>
+                    <CheckBox Content="启用条码" IsChecked="{Binding RequireBarcode}" Margin="14,0,0,0"
+                              VerticalAlignment="Center" IsEnabled="{Binding IsIdle}" FontSize="13"
+                              ToolTip="勾选后，参与本轮烧录的每一路都必须先扫条码，缺一路就不开始；不勾则保持原流程。点一下通道卡片再扫码，条码直接落到那张卡片上"/>
+                    <!-- 主控复位方式：调试期要在"IO 卡自动打脉冲"与"人工按键"之间来回切，所以工具条上给一颗；脉宽等参数在烧录配置里改 -->
+                    <CheckBox Content="固高复位" IsChecked="{Binding UseGoogolReset}" Margin="14,0,0,0"
+                              VerticalAlignment="Center" IsEnabled="{Binding IsIdle}" FontSize="13"
+                              ToolTip="勾选后：本路烧录工具报 Ready 时由固高 IO 卡打一发高脉冲复位（D000~D007 接 RST1~RST8）；不勾保持人工按这一路的复位键。IO 卡初始化不成只提示一声，本轮主控复位退回人工按，不拦烧录。脉宽与初始化口径见「配置 → 烧录配置 → 烧录设置」"/>
                     <Border Background="#EEF2F7" CornerRadius="4" Padding="8,3" Margin="12,0,0,0"
                             VerticalAlignment="Center">
                         <TextBlock Text="{Binding PhaseText}" FontSize="12" FontWeight="SemiBold"
@@ -281,6 +363,7 @@
                     <ListBox Grid.Row="2" Margin="8,6,8,8"
                              ItemsSource="{Binding Channels}"
                              SelectedItem="{Binding SelectedCard, Mode=TwoWay}"
+                             SelectionChanged="ChannelList_SelectionChanged"
                              ItemTemplate="{StaticResource Tpl.ChannelCard}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              HorizontalContentAlignment="Stretch"
@@ -343,12 +426,8 @@
                             <TextBlock Text="{Binding SelectedCard.Title}" Style="{StaticResource Style.PanelTitle}"/>
                             <TextBlock Style="{StaticResource Style.SubText}" Margin="0,4,0,0"
                                        Text="{Binding SelectedCard.Name, StringFormat=位号：{0}}"/>
-                            <TextBlock Style="{StaticResource Style.SubText}" Margin="0,2,0,0"
-                                       Text="{Binding SelectedCard.PortLabel, StringFormat=本动作串口：{0}}"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
-                            <TextBlock Text="{Binding SelectedCard.ElapsedText}" Style="{StaticResource Style.SubText}"
-                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
                             <Border Style="{StaticResource Style.CardBadge}" DataContext="{Binding SelectedCard}">
                                 <TextBlock Text="{Binding ResultText}" Style="{StaticResource Style.CardBadgeText}"/>
                             </Border>
@@ -367,21 +446,15 @@
                                     <RowDefinition Height="*"/>
                                 </Grid.RowDefinitions>
 
-                                <TextBlock Grid.Row="0" Margin="0,8,0,0" TextWrapping="Wrap"
-                                           DataContext="{Binding SelectedCard}" Text="{Binding Detail}"
-                                           FontSize="12" Foreground="{StaticResource Brush.Text.Main}"/>
+                                <TextBlock Grid.Row="0" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12"
+                                           DataContext="{Binding SelectedCard}"
+                                           Foreground="{StaticResource Brush.Text.Sub}"
+                                           Text="以下按芯片分段：每段是自己的串口、阶段与往来明细"/>
 
                                 <ScrollViewer x:Name="TraceScroll" Grid.Row="1" Margin="0,8,0,8"
                                               VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="0">
-                                    <ItemsControl ItemsSource="{Binding SelectedCard.Trace}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="11"
-                                                           TextWrapping="NoWrap" Margin="0,1"
-                                                           Foreground="{StaticResource Brush.Text.Main}"/>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
+                                    <ItemsControl ItemsSource="{Binding SelectedCard.Rows}"
+                                                  ItemTemplate="{StaticResource Tpl.RowInfoSection}"/>
                                 </ScrollViewer>
                             </Grid>
                         </TabItem>
@@ -389,15 +462,8 @@
                         <TabItem Header="报文">
                             <ScrollViewer Margin="0,8,0,8"
                                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="0">
-                                <ItemsControl ItemsSource="{Binding SelectedCard.RawLog}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="11"
-                                                       TextWrapping="NoWrap" Margin="0,1"
-                                                       Foreground="{StaticResource Brush.Text.Main}"/>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
+                                <ItemsControl ItemsSource="{Binding SelectedCard.Rows}"
+                                              ItemTemplate="{StaticResource Tpl.RowRawSection}"/>
                             </ScrollViewer>
                         </TabItem>
                     </TabControl>

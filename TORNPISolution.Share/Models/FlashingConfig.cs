@@ -10,6 +10,28 @@ namespace TORNPISolution.Share.Models
         public List<FlashChannelSettings> Channels { get; set; } =
             new(Enumerable.Range(1, 8).Select(i => new FlashChannelSettings { Name = $"通道{i}" }));
 
+        /// <summary>是否启用条码校验：启用后没有扫条码的通道不允许开始烧录；不启用则维持原流程</summary>
+        public bool RequireBarcode { get; set; } = false;
+
+        /// <summary>
+        /// All 档要不要开"时间切换"两段并行：勾上=整批起 Flash 后隔 <see cref="PhaseOverlapSeconds"/> 秒就起主控，两段同时在跑；
+        /// 不勾=维持原流程（整批 Flash 全部落定后，再把通过的那几路整批烧主控）。
+        /// 能并行的前提是主控 boot 不在本轮新写的 Flash 内容里（现场已确认）；一旦依赖，并行就是在烧上一版，必须关掉这一项。
+        /// </summary>
+        public bool EnablePhaseOverlap { get; set; } = false;
+
+        /// <summary>时间切换的间隔秒数：从整批发出 Flash 启动算起，到发出主控烧录为止；是固定间隔，Flash 提前烧完也不会让主控提前起</summary>
+        public int PhaseOverlapSeconds { get; set; } = 5;
+
+        /// <summary>
+        /// 主控复位走哪条路：勾上=每路的烧录工具报 Ready 时，由固高 IO 卡对这一路的 DO 打一发高脉冲（工装 D000~D007 接 RST1~RST8）；
+        /// 不勾=人工按这一路的复位键。固高卡初始化不成会自动退回人工，不会因为它坏了就烧不了。
+        /// </summary>
+        public bool UseGoogolReset { get; set; } = false;
+
+        /// <summary>自动复位的高电平脉宽（毫秒）：只要够芯片认出一跳沿就行，拉太长会把复位一直按着</summary>
+        public int ResetPulseMs { get; set; } = 100;
+
         /// <summary>SPI Flash 烧录（迈斯威志 WizPro 系列，USB 转 UART 的串口协议）</summary>
         public WizProFlashSettings WizPro { get; set; } = new();
 
@@ -33,29 +55,17 @@ namespace TORNPISolution.Share.Models
 
         /// <summary>本通道主控 MCU 烧录用的串口号（以太网转 TTL 虚拟出的 COM，工具命令行的 -p 参数就带它）；这类虚拟口无自证手段只能人工配准，启动时校验有无重复或已消失的口。</summary>
         public string FreqchipPortName { get; set; } = string.Empty;
+
+        /// <summary>本轮扫入的产品条码（启用条码校验时，空值不允许开始烧录；扫码枪回车录入）</summary>
+        public string Barcode { get; set; } = string.Empty;
     }
 
     /// <summary>
-    /// WizPro 烧录器参数。烧录本身走串口指令（复位自检 → 启动烧写 → 收过程状态）。
-    /// 把工程数据下载进烧录器内部 Flash 这一步不是串口指令，而是调用厂商上位机命令行、再靠它生成的 ResDW.Txt 判成败。
+    /// WizPro 烧录器参数。工程数据由厂商上位机下载进烧录器内部 Flash，本程序只负责启动烧写
+    /// （复位自检 → 启动烧写 → 收过程状态）。
     /// </summary>
     public class WizProFlashSettings
     {
-        /// <summary>厂商上位机 APP 完整路径（下载工程数据用；调用形式：APP路径 工程文件路径 OFF）</summary>
-        public string AppPath { get; set; } = string.Empty;
-
-        /// <summary>工程文件完整路径（由厂商上位机制作，扩展名随 APP 系列不同）</summary>
-        public string ProjectPath { get; set; } = string.Empty;
-
-        /// <summary>下载完让 APP 自己退出（命令行末尾带 OFF）：不带就要人工关窗口，且 APP 不退出就不生成 ResDW.Txt，下载结果永远等不到</summary>
-        public bool CloseAppAfterDownload { get; set; } = true;
-
-        /// <summary>等 APP 生成 ResDW.Txt 的超时（毫秒），文件落在 APP 所在目录；失败时文件照样会出现，只看存在会把失败读成成功，出现后还要读内容判成败</summary>
-        public int DownloadTimeoutMs { get; set; } = 30000;
-
-        /// <summary>烧录前先发 REST 让烧录器复位自检：回 WPKO 才继续，回 WPGN 说明它内部的数据有问题、要重新下载工程（这时直接开烧只会整批失败，且报错看不出真因）</summary>
-        public bool SelfCheckBeforeProgram { get; set; } = true;
-
         /// <summary>波特率：厂商规定 1M。注意 USB 转串口芯片要支持这个非标速率，不支持会一直收不到帧</summary>
         public int BaudRate { get; set; } = 1_000_000;
 
@@ -70,6 +80,13 @@ namespace TORNPISolution.Share.Models
 
         /// <summary>一轮烧录的总超时（毫秒）：从发出启动烧写指令到收到结束帧；时长与芯片容量、是否空片有关（厂商参考 128K 脱机烧约 10s），留足余量</summary>
         public int ProgramTimeoutMs { get; set; } = 120_000;
+
+        /// <summary>
+        /// 启动烧写前要不要先让烧录器做一次复位自检（REST）：勾上=每路开完串口先问一次，确认内部工程数据正常再发 APRG；不勾=直接发 APRG。
+        /// 关掉的风险：工程数据由厂商上位机下载，本程序不知道烧录器里现在是哪一版——残留的旧数据会被照样烧完并回成功码，整批看着全 PASS 实则没更新。
+        /// 只在现场已经确认过内部数据就是当轮版本时才建议关（省掉每路一次自检的等待）。
+        /// </summary>
+        public bool SelfCheckBeforeProgram { get; set; } = true;
     }
 
     /// <summary>

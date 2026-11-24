@@ -1,4 +1,5 @@
 ﻿
+using CGMNPISolution.GoogolEtherCAT;
 using Serilog;
 
 namespace TORNPISolution.GoogolEtherCAT.GEN

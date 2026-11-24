@@ -46,7 +46,6 @@ namespace TORNPISolution.Share.Models
         public static string ToDisplayText(this FlashStage stage) => stage switch
         {
             FlashStage.Idle => "等待开始",
-            FlashStage.Downloading => "下载工程数据",
             FlashStage.SelfChecking => "烧录器自检",
             FlashStage.WaitingReset => "等芯片复位",
             FlashStage.Erasing => "擦除",

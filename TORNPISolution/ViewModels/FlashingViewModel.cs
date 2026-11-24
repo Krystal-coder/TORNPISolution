@@ -29,6 +29,12 @@ namespace TORNPISolution.ViewModels
         /// <summary>擦除范围（工具 -size 的四个取值，十六进制页数）</summary>
         private static readonly string[] EraseSizeChoices = { "200000", "100000", "80000", "40000" };
 
+        /// <summary>时间切换间隔的合理上限（秒）：配大了多半是敲错，不拿它把整轮挂住</summary>
+        private const int MaxOverlapSeconds = 120;
+
+        /// <summary>自动复位脉宽的合理上限（毫秒）：芯片只认那一跳沿，再长就是在一直按着复位</summary>
+        private const int MaxResetPulseMs = 1000;
+
         private readonly IFlashingConfigService _configService;
         private readonly IFlashingService _flashing;
         private readonly IFlashRecordService _records;
@@ -37,8 +43,9 @@ namespace TORNPISolution.ViewModels
         private readonly DispatcherTimer _flushTimer;
         private readonly Dictionary<int, FlashChannelCardViewModel> _cardsByChannel = new();
 
-        /// <summary>待刷到卡片的最新快照：八条路并发写，键是通道号，后到的覆盖先到的</summary>
-        private readonly ConcurrentDictionary<int, ChannelFlashReport> _pending = new();
+        /// <summary>待刷到卡片的最新快照：八条路并发写，键是（这一段烧哪颗，通道号），后到的覆盖先到的。
+        /// 键里必须带动作：All 开了时间切换时两段同时在跑，同一个通道号会各来一份快照，只按通道号存就变成两段互相盖</summary>
+        private readonly ConcurrentDictionary<(FlashAction, int), ChannelFlashReport> _pending = new();
 
         private FlashingConfig _config = new();
         private CancellationTokenSource? _roundCts;
@@ -47,8 +54,8 @@ namespace TORNPISolution.ViewModels
         private TaskCompletionSource? _roundDone;
         // 已在等收尾：消息泵期间再进来一次（比如又点一次关闭）不能叠消息泵
         private bool _awaitingWrapUp;
-        // 本轮这一阶段实际在烧哪一颗（All 会先 Flash 后富芮坤）；没在跑时为 null
-        private FlashAction? _phase;
+        // 本轮此刻正在跑的段：单独动作一个、All 串行一个（一段跑完换下一个）、All 开时间切换两个同时在跑；没在跑时为空
+        private FlashAction[] _phases = Array.Empty<FlashAction>();
 
         private FlashJob _job = FlashJob.All;
         private bool _isRunning;
@@ -99,6 +106,63 @@ namespace TORNPISolution.ViewModels
         /// <summary>正在编辑的配置（XAML 直接绑 Config.WizPro.* / Config.Freqchip.*）</summary>
         public FlashingConfig Config => _config;
 
+        /// <summary>是否启用条码校验：勾上后参烧的每一路都必须扫过条码，否则不允许开始（关掉时与原来完全一致）</summary>
+        public bool RequireBarcode
+        {
+            get => _config.RequireBarcode;
+            set
+            {
+                if (_config.RequireBarcode == value) return;
+                _config.RequireBarcode = value;
+                OnPropertyChanged();
+                ApplyBarcodeVisibility();
+            }
+        }
+
+        /// <summary>主控复位方式（工具条上那颗切换）：点完立刻落盘——编排每轮从盘上重读配置，只改内存这一份的话开关看着就像没生效。下一轮起生效。</summary>
+        public bool UseGoogolReset
+        {
+            get => _config.UseGoogolReset;
+            set
+            {
+                if (_config.UseGoogolReset == value) return;
+                _config.UseGoogolReset = value;
+                var saved = SaveConfigCore(quiet: true);
+                OnPropertyChanged();
+                if (!saved) return;      // 没写进盘就别报"已改用"，失败原因 SaveConfigCore 已经写在状态栏上
+                StatusText = value
+                    ? "主控复位改用固高 IO 卡自动打脉冲（下一轮起生效）"
+                    : "主控复位改回人工按复位键（下一轮起生效）";
+            }
+        }
+
+        /// <summary>把“显示条码框”同步到每张卡片：关掉条码校验时卡片上不出现输入框，不占地方</summary>
+        private void ApplyBarcodeVisibility()
+        {
+            foreach (var card in Channels)
+                card.BarcodeVisible = _config.RequireBarcode;
+        }
+
+        /// <summary>条码提交（扫码枪回车）：写到当前选中的通道卡片；没选中通道就提示先点一张卡片</summary>
+        public void SubmitScan(string text)
+        {
+            if (!_config.RequireBarcode) return;
+
+            text = (text ?? string.Empty).Trim();
+            if (text.Length == 0) return;
+
+            var card = SelectedCard;
+            if (card == null)
+            {
+                StatusText = "先点一下要绑定的通道卡片，再扫码（条码会写到当前选中的那一张）";
+                return;
+            }
+
+            card.Barcode = text;
+            _log.Info($"{card.Title} 条码：{text}");
+            StatusText = $"{card.Title} 已绑定条码 {text}";
+        }
+
         /// <summary>通道卡片清单：行数就是配置里的通道行数，界面按它排</summary>
         public ObservableCollection<FlashChannelCardViewModel> Channels { get; } = new();
 
@@ -139,7 +203,8 @@ namespace TORNPISolution.ViewModels
             _selectedCard = null;
             for (var i = 0; i < _config.Channels.Count; i++)
             {
-                var card = new FlashChannelCardViewModel(i + 1, _config.Channels[i]) { UseWizProPort = CurrentPhase == FlashAction.WizProFlash };
+                var card = new FlashChannelCardViewModel(i + 1, _config.Channels[i]);
+                card.SetPhases(JobPhases);
                 Channels.Add(card);
                 _cardsByChannel[card.Channel] = card;
                 card.PropertyChanged += OnCardConfigChanged;
@@ -147,6 +212,7 @@ namespace TORNPISolution.ViewModels
 
             SelectedCard = Channels.FirstOrDefault();
             ApplyJobToCards();
+            ApplyBarcodeVisibility();
             RecomputeSummary();
             OnPropertyChanged(nameof(Config));     // 绑的是 Config.WizPro.* 这条路径：换了一份配置对象就得重走一次
             ValidateConfig();
@@ -211,30 +277,48 @@ namespace TORNPISolution.ViewModels
             set { if (value) SelectedJob = FlashJob.All; }
         }
 
-        /// <summary>正在跑的阶段动作（没在跑时为 null）：卡片要显示哪个串口、汇总行写哪一颗都吃它</summary>
-        private FlashAction CurrentPhase => _phase ?? SelectedJob.ToPhases()[0];
+        /// <summary>本轮这一档要显示哪几段（All 两段、单独动作一段）：卡片上每段各写自己的串口，不再跟着阶段切换显示哪个口</summary>
+        public FlashAction[] JobPhases => SelectedJob.ToPhases();
+
+        /// <summary>这一段并行跑起来时界面写"两段并行"，串行时才写"第几段"——并行没有"下一段"可报</summary>
+        private bool IsOverlapped => _phases.Length > 1;
+
+        /// <summary>把这一档要显示的段发到卡片上：All 上下两段、单独动作只留那一段</summary>
+        private void ApplyJobToCards()
+        {
+            var phases = JobPhases;
+            foreach (var card in Channels) card.SetPhases(phases);
+        }
 
         /// <summary>All 分到第几段了（单独动作永远写“1/1”）</summary>
-        public string PhaseText => _phase == null
-            ? SelectedJob == FlashJob.All ? "阶段 1/2：待开始" : "阶段 1/1：待开始"
-            : $"阶段 {Array.IndexOf(SelectedJob.ToPhases(), _phase.Value) + 1}/{SelectedJob.ToPhases().Length}：{_phase.Value.ToDisplayText()}";
+        public string PhaseText
+        {
+            get
+            {
+                var all = JobPhases;
+                if (_phases.Length == 0) return $"阶段 1/{all.Length}：待开始";
+                if (IsOverlapped) return $"两段并行：{string.Join(" + ", _phases.Select(p => p.ToDisplayText()))}";
+                return $"阶段 {Array.IndexOf(all, _phases[0]) + 1}/{all.Length}：{_phases[0].ToDisplayText()}";
+            }
+        }
+
+        /// <summary>正在跑的那一段（或两段）的中文叫法，汇总行用它</summary>
+        private string RunningPhaseText => _phases.Length switch
+        {
+            0 => JobPhases[0].ToDisplayText(),
+            1 => _phases[0].ToDisplayText(),
+            _ => string.Join("+", _phases.Select(p => p.ToDisplayText())),
+        };
 
         /// <summary>动作说明</summary>
         public string ActionHintText => SelectedJob switch
         {
-            FlashJob.WizProFlash => "只烧 SPI Flash：先让厂商上位机把工程下载进烧录器（一次覆盖所有），再各通道并发烧写",
+            FlashJob.WizProFlash => "只烧 SPI Flash：工程数据先用厂商上位机下载进烧录器，本程序逐路自检后并发烧写",
             FlashJob.FreqchipMcu => "只烧富芮坤主控：芯片只在一上电那一刻找工具，卡片提示\"按复位键\"时按下这一路的复位键",
-            _ => "All：先整批烧 SPI Flash，落定后再整批烧富芮坤，中间不用人按复位；Flash 没烧好的那一路不再进第二阶段",
+            _ => _config.EnablePhaseOverlap
+                ? $"All（已开时间切换）：整批起 Flash 后隔 {_config.PhaseOverlapSeconds} 秒就起主控，两段同时在跑，卡片上下两段各走各的"
+                : "All：先整批烧 SPI Flash，落定后再整批烧富芮坤，中间不用人按复位；Flash 没烧好的那一路不再进第二阶段",
         };
-
-        /// <summary>把当前阶段要用的串口切到卡片要显示的那个口</summary>
-        private void ApplyJobToCards() => ApplyPhaseToCards(CurrentPhase);
-
-        private void ApplyPhaseToCards(FlashAction phase)
-        {
-            var useWiz = phase == FlashAction.WizProFlash;
-            foreach (var card in Channels) card.UseWizProPort = useWiz;
-        }
 
         // ==================== 轮次状态与汇总 ====================
 
@@ -503,6 +587,26 @@ namespace TORNPISolution.ViewModels
                 // 不保存就不开烧：编排那边每轮自己读盘，没落盘的改动不会参与这一轮
                 if (!SaveConfigCore(quiet: true)) return;
 
+                // 条码闸：启用校验时参烧的每一路都必须扫过码，缺一路就整轮不开始（不启用时这段直接跳过）
+                if (Config.RequireBarcode)
+                {
+                    var missing = targets
+                        .Select(t => _cardsByChannel.TryGetValue(t, out var card) ? card : null)
+                        .Where(card => card == null || string.IsNullOrWhiteSpace(card.Barcode))
+                        .Select(card => card?.Title ?? "未知通道")
+                        .ToList();
+                    if (missing.Count > 0)
+                    {
+                        StatusText = $"未扫码：{string.Join("、", missing)} 还没有条码，先扫码再开始烧录";
+                        _log.Warn($"烧录轮次被条码校验拦下：{string.Join("、", missing)} 未扫码");
+                        return;
+                    }
+
+                    foreach (var t in targets)
+                        if (_cardsByChannel.TryGetValue(t, out var card))
+                            _log.Info($"{card.Title} 条码：{card.Barcode}");
+                }
+
                 var issues = BuildIssues(targets);
                 if (issues.Count > 0)
                 {
@@ -512,16 +616,19 @@ namespace TORNPISolution.ViewModels
                 }
 
                 ResetResults();
-                _phase = null;
+                _phases = Array.Empty<FlashAction>();
                 RoundId = $"{DateTime.Now:yyyyMMdd-HHmmss}-{SelectedJob.ToDisplayText()}";
                 IsRunning = true;
                 FlashRunState.SetRunning(true);
                 _roundWatch = Stopwatch.StartNew();
                 _roundCts = new CancellationTokenSource();
                 _roundDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                StatusText = SelectedJob == FlashJob.All
-                    ? $"本轮 All：{targets.Count} 路并发，先整批烧 Flash、后整批烧富芮坤；单路失败不牵连其余"
-                    : $"本轮{SelectedJob.ToDisplayText()}：{targets.Count} 路并发，单路失败不牵连其余";
+                StatusText = SelectedJob switch
+                {
+                    FlashJob.All when _config.EnablePhaseOverlap => $"本轮 All（已开时间切换）：{targets.Count} 路并发，整批起 Flash 后隔 {Math.Clamp(_config.PhaseOverlapSeconds, 1, MaxOverlapSeconds)} 秒起主控，两段同时在跑；单路失败不牵连其余",
+                    FlashJob.All => $"本轮 All：{targets.Count} 路并发，先整批烧 Flash、后整批烧富芮坤；单路失败不牵连其余",
+                    _ => $"本轮{SelectedJob.ToDisplayText()}：{targets.Count} 路并发，单路失败不牵连其余",
+                };
                 foreach (var card in Channels) card.IsBusy = true;
                 _flushTimer.Start();
                 _ = RunJobAsync(targets, _roundCts.Token);
@@ -540,51 +647,29 @@ namespace TORNPISolution.ViewModels
         }
 
         /// <summary>
-        /// 把本轮选的那一档展开成阶段跑：单独动作就一步，All 则是“整批 Flash → 整批富芮坤”两段。
-        /// 下一段只接上一段烧成功的那几路：主控的 boot 程序在 Flash 里，上一颗没烧好时烧它只会拿到一句握手失败，反而把真因盖住。
+        /// 把本轮选的那一档展开成段跑：单独动作就一段；All 默认“整批 Flash → 整批富芮坤”串行两段，开了时间切换则两段并行。
         /// </summary>
         private async Task RunJobAsync(List<int> targets, CancellationToken ct)
         {
-            var phases = SelectedJob.ToPhases();
-            var running = targets;
+            var phases = JobPhases;
+            var overlapped = phases.Length > 1 && _config.EnablePhaseOverlap;
+            OnUi(() =>
+            {
+                _phases = overlapped ? phases : new[] { phases[0] };
+                OnPropertyChanged(nameof(PhaseText));
+                OnPropertyChanged(nameof(RoundSummaryText));
+            });
+
             try
             {
-                for (var i = 0; i < phases.Length; i++)
-                {
-                    var phase = phases[i];
-                    if (running.Count == 0)
-                    {
-                        // i==0 时没有上一段可提：直接报本轮，否则 phases[-1] 越界
-                        var last = i == 0 ? "本轮" : phases[i - 1].ToDisplayText();
-                        OnUi(() => StatusText = $"{last} 没有一路通过，{phase.ToDisplayText()} 不启动");
-                        break;
-                    }
-
-                    var set = phase;
-                    OnUi(() =>
-                    {
-                        _phase = set;
-                        ApplyPhaseToCards(set);
-                        OnPropertyChanged(nameof(PhaseText));
-                        OnPropertyChanged(nameof(RoundSummaryText));
-                    });
-
-                    var reports = await RunPhaseAsync(phase, running, ct).ConfigureAwait(false);
-                    // 终值也走同一条队列：卡片结论与记录文件吃的是同一份快照
-                    foreach (var report in reports) _pending[report.Channel] = report;
-                    if (reports.Count > 0) _records.AppendRound(RoundId, reports);   // 写盘在后台线程，不挡界面刷新
-
-                    // 阶段终值先刷到卡片上：下一阶段的“下载工程数据”会盖掉同一通道那份快照，不抢在这一刻刷就看不见上一颗的结论
-                    OnUi(FlushPending);
-
-                    running = reports.Where(r => r.Success == true).Select(r => r.Channel).ToList();
-                }
+                await EnsureMcuResetReadyAsync(phases, ct).ConfigureAwait(false);
+                if (overlapped) await RunOverlappedAsync(phases, targets, ct).ConfigureAwait(false);
+                else await RunSequentialAsync(phases, targets, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                // 下载工程数据那一步被打断时整轮直接抛回来，各卡片不会再有快照，这里补成已取消
-                // 只标还在跑的那几路：上一阶段已经落定的结论不能被这一句抹掉，本轮没参与的通道也不该跟着变红
-                var stuck = running.ToList();
+                // 整轮被打断时不会再有逐路快照，这里把还挂在“进行中”的段补成已取消（已落定的段与没参与的通道都不动）
+                var stuck = targets.ToList();
                 OnUi(() =>
                 {
                     foreach (var channel in stuck)
@@ -594,7 +679,7 @@ namespace TORNPISolution.ViewModels
             catch (Exception ex)
             {
                 _log.Error($"烧录轮异常结束：{ex.Message}", ex);
-                var stuck = running.ToList();
+                var stuck = targets.ToList();
                 OnUi(() =>
                 {
                     foreach (var channel in stuck)
@@ -603,21 +688,109 @@ namespace TORNPISolution.ViewModels
                 });
             }
 
-            // 上位机下载工程时可能重占串口，本轮结束先在后台刷新一次列表，再回 UI 线程收尾
+            // 本轮结束刷新一次串口列表（烧录期间拔插过就要重认），再收尾
             OnUi(() =>
             {
-                _phase = null;
+                _phases = Array.Empty<FlashAction>();
                 RefreshPorts();
                 FinishRound();
             });
+        }
+
+        /// <summary>
+        /// 勾了固高自动复位、本轮又要烧主控时，开烧前先把 IO 卡初始化好：初始化不成不拦烧录，
+        /// 只弹窗告知改回人工按复位（卡坏了是维护的事，不该把整批停在半路），后面每一路到 Ready 时工具那边自然喊人工按键。
+        /// </summary>
+        private async Task EnsureMcuResetReadyAsync(FlashAction[] phases, CancellationToken ct)
+        {
+            if (!_config.UseGoogolReset || !phases.Contains(FlashAction.FreqchipMcu)) return;
+
+            var problem = await _flashing.PrepareMcuResetAsync(ct).ConfigureAwait(false);
+            if (problem == null || ct.IsCancellationRequested) return;   // 初始化途中被停就不弹了，这一轮根本不烧
+
+            _log.Warn($"主控自动复位不可用：{problem}");
+            OnUi(() => StatusText = problem);
+            // BeginInvoke 而不是在这一层等弹窗：这条链跑在后台线程，同步弹出会把整轮的启动一起钉住
+            Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+                MessageBox.Show(problem, "主控自动复位", MessageBoxButton.OK, MessageBoxImage.Warning)));
+        }
+
+        /// <summary>
+        /// 串行两段：整批 Flash 全部落定后，再把通过的那几路整批烧主控。
+        /// 下一段只接上一段烧成功的那几路：上一颗没烧好时烧它多半只会拿到一句握手失败，反而把真因盖住。
+        /// </summary>
+        private async Task RunSequentialAsync(FlashAction[] phases, List<int> targets, CancellationToken ct)
+        {
+            var running = targets;
+            for (var i = 0; i < phases.Length; i++)
+            {
+                var phase = phases[i];
+                if (running.Count == 0)
+                {
+                    // i==0 时没有上一段可提：直接报本轮，否则 phases[-1] 越界
+                    var last = i == 0 ? "本轮" : phases[i - 1].ToDisplayText();
+                    OnUi(() => StatusText = $"{last} 没有一路通过，{phase.ToDisplayText()} 不启动");
+                    return;
+                }
+
+                if (phases.Length > 1)
+                {
+                    var set = phase;
+                    OnUi(() =>
+                    {
+                        _phases = new[] { set };
+                        OnPropertyChanged(nameof(PhaseText));
+                        OnPropertyChanged(nameof(RoundSummaryText));
+                    });
+                }
+
+                running = await RunPhaseAndRecordAsync(phase, running, ct).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>
+        /// 时间切换两段并行：整批发出 Flash 后隔 <see cref="FlashingConfig.PhaseOverlapSeconds"/> 秒就起主控，两段同时在跑、互不等待。
+        /// 起算点是整批开始那一刻的固定间隔，Flash 提前烧完不会让主控提前起；
+        /// 主控段拿全部参烧目标、不按 Flash 结果筛——现场确认过主控 boot 不在本轮新写的 Flash 内容里，Flash 完没完跟主控能不能握手是两件事。
+        /// </summary>
+        private async Task RunOverlappedAsync(FlashAction[] phases, List<int> targets, CancellationToken ct)
+        {
+            var gap = TimeSpan.FromSeconds(Math.Clamp(_config.PhaseOverlapSeconds, 1, MaxOverlapSeconds));
+            var flash = RunPhaseAndRecordAsync(phases[0], targets, ct);
+            try
+            {
+                await Task.Delay(gap, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // 间隔里被停：Flash 段自己收尾，主控段不再起
+                await flash.ConfigureAwait(false);
+                throw;
+            }
+
+            var mcu = RunPhaseAndRecordAsync(phases[1], targets, ct);
+            await Task.WhenAll(flash, mcu).ConfigureAwait(false);
+        }
+
+        /// <summary>跑一段：终值走同一条队列刷到卡片、按段落记录，返回这一段通过、可以进下一段的通道号</summary>
+        private async Task<List<int>> RunPhaseAndRecordAsync(
+            FlashAction phase, List<int> targets, CancellationToken ct)
+        {
+            var reports = await RunPhaseAsync(phase, targets, ct).ConfigureAwait(false);
+            foreach (var report in reports) _pending[(report.Action, report.Channel)] = report;
+            if (reports.Count > 0) _records.AppendRound(RoundId, reports);   // 写盘在后台线程，不挡界面刷新
+
+            // 段终值先刷到卡片上：并行时另一段的快照也在往同一张卡片走，抢在这一刻刷才看得见这一段的结论
+            OnUi(FlushPending);
+            return reports.Where(r => r.Success == true).Select(r => r.Channel).ToList();
         }
 
         /// <summary>跑一个阶段：单独抽出是为了取消时能分清楚“整轮报错”与“这一路被停”</summary>
         private Task<IReadOnlyList<ChannelFlashReport>> RunPhaseAsync(FlashAction phase, List<int> targets, CancellationToken ct)
             => _flashing.RunRoundAsync(phase, targets, OnChannelReport, ct);
 
-        /// <summary>编排回调来自各通道自己的线程：只留最新一份快照，交给节拍刷新</summary>
-        private void OnChannelReport(ChannelFlashReport report) => _pending[report.Channel] = report;
+        /// <summary>编排回调来自各通道自己的线程：只留同一动作同一通道的最新一份快照，交给节拍刷新</summary>
+        private void OnChannelReport(ChannelFlashReport report) => _pending[(report.Action, report.Channel)] = report;
 
         /// <summary>把动作排回 UI 线程：已经在 UI 线程就直接执行，不刻意多一次跳转</summary>
         private static void OnUi(Action action)
@@ -641,7 +814,8 @@ namespace TORNPISolution.ViewModels
             foreach (var key in _pending.Keys.ToList())
             {
                 if (!_pending.TryRemove(key, out var report)) continue;
-                if (_cardsByChannel.TryGetValue(key, out var card)) card.Apply(report);
+                // 键上的动作只用来把两段的快照分开；卡片按通道号找，进去后再由卡片自己按动作交给对应那一行
+                if (_cardsByChannel.TryGetValue(key.Item2, out var card)) card.Apply(report);
             }
 
             RecomputeSummary();
@@ -666,6 +840,13 @@ namespace TORNPISolution.ViewModels
             foreach (var card in Channels) card.IsBusy = false;
             IsRunning = false;
             FlashRunState.SetRunning(false);
+
+            // 一轮收完清条码：下一颗产品必须重新扫，上一颗的码不能带到下一颗上
+            if (_config.RequireBarcode)
+            {
+                foreach (var card in Channels) card.Barcode = string.Empty;
+            }
+
             RecomputeSummary();
             OnPropertyChanged(nameof(RoundElapsedText));
             OnPropertyChanged(nameof(PhaseText));
@@ -746,7 +927,7 @@ namespace TORNPISolution.ViewModels
             RunningCount = running;
             IdleCount = idle;
 
-            RoundSummaryText = $"本轮{SelectedJob.ToDisplayText()}（{CurrentPhase.ToDisplayText()}）：通过 {ok}｜未通过 {fail}｜跳过 {skipped}｜" +
+            RoundSummaryText = $"本轮{SelectedJob.ToDisplayText()}（{RunningPhaseText}）：通过 {ok}｜未通过 {fail}｜跳过 {skipped}｜" +
                                $"进行中 {running}（等人按复位 {waiting}）｜未开始 {idle}";
             OnPropertyChanged(nameof(RoundVisual));
             OnPropertyChanged(nameof(VerdictText));
@@ -796,6 +977,14 @@ namespace TORNPISolution.ViewModels
         /// <summary>某一行的串口或参与开关改了：马上重查一遍配置问题，让「烧录配置 → 通道配置」那页的红字同步更新。卡片实例在轮次之间不变，只在 <see cref="LoadConfig"/> 重建那一次挂上来；旧卡片连着它的委托一起被回收，不用手动摘。</summary>
         private void OnCardConfigChanged(object? sender, PropertyChangedEventArgs e)
         {
+            // 勾选某一路（或卡片被点中）→ 它就是扫码目标：接着扫码，条码落到这张卡片上
+            if (e.PropertyName == nameof(FlashChannelCardViewModel.Selected)
+                && sender is FlashChannelCardViewModel picked && picked.Selected
+                && _config.RequireBarcode)
+            {
+                SelectedCard = picked;
+            }
+
             if (e.PropertyName is nameof(FlashChannelCardViewModel.WizProPortName)
                 or nameof(FlashChannelCardViewModel.FreqchipPortName)
                 or nameof(FlashChannelCardViewModel.Enabled))
@@ -834,12 +1023,6 @@ namespace TORNPISolution.ViewModels
                 .Select(c => (c.Channel, c.Title, Port: c.FreqchipPortName)), livePorts);
 
             // 本轮要跑的几个阶段都查：All 两段都要用，只查第一段会让第二段在卡片上报同一句路径错
-            if (needWiz)
-            {
-                var problem = WizProProjectDownloader.CheckArguments(Config.WizPro);
-                if (problem != null) issues.Add(problem);
-            }
-
             if (needFreq)
             {
                 // 逐路查工具与固件参数：只报第一个问题（路径这类全局错会在每路重复一遍，念着像八条路各有毛病）
@@ -852,6 +1035,14 @@ namespace TORNPISolution.ViewModels
                     break;
                 }
             }
+
+            if (needWiz && needFreq && Config.EnablePhaseOverlap &&
+                (Config.PhaseOverlapSeconds < 1 || Config.PhaseOverlapSeconds > MaxOverlapSeconds))
+                issues.Add($"时间切换的间隔填了 {Config.PhaseOverlapSeconds} 秒：合理范围是 1～{MaxOverlapSeconds} 秒，太小等于两段一起起、太大就是在白等");
+
+            if (needFreq && Config.UseGoogolReset &&
+                (Config.ResetPulseMs < 1 || Config.ResetPulseMs > MaxResetPulseMs))
+                issues.Add($"自动复位的脉宽填了 {Config.ResetPulseMs} 毫秒：程序只按 1～{MaxResetPulseMs} 毫秒打，填到 1 秒以上就是在一直按着复位");
 
             return issues;
         }
@@ -889,12 +1080,18 @@ namespace TORNPISolution.ViewModels
 
             try
             {
-                var lines = DetailTabIndex == 1 ? card.RawLog : card.Trace;
-                var text = string.Join(Environment.NewLine, lines);
-                if (string.IsNullOrEmpty(text)) text = $"{card.Title} {card.Name}｜{card.StageText}｜{card.Detail}";
+                var wantRaw = DetailTabIndex == 1;
+                // 一张卡片两段：按显示的段各拼一块，每块顶上写清是哪一颗、哪个口，厂商看这份就知道哪一段属于哪一路
+                var blocks = card.Rows.Where(r => r.Visible).Select(r =>
+                {
+                    var lines = wantRaw ? r.RawLog : r.Trace;
+                    var head = $"{r.Title}｜{r.PortLabel}｜{r.StageText}｜{r.DetailText}";
+                    return lines.Count > 0 ? head + Environment.NewLine + string.Join(Environment.NewLine, lines) : head;
+                }).ToList();
+                var text = string.Join(Environment.NewLine + Environment.NewLine, blocks);
                 Clipboard.SetText(text);
-                var what = DetailTabIndex == 1 ? "报文" : "明细";
-                StatusText = $"已复制 {card.Title} 的{what}（{lines.Count} 行），发给厂商时直接贴这份";
+                var what = wantRaw ? "报文" : "明细";
+                StatusText = $"已复制 {card.Title} 的{what}（{blocks.Count} 段），发给厂商时直接贴这份";
             }
             catch (Exception ex)
             {

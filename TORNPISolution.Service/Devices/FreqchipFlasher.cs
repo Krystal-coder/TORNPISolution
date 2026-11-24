@@ -11,6 +11,7 @@ namespace TORNPISolution.Service.Devices
     /// 工具的握手原理决定了顺序不能反：芯片只在一上电那一刻用内部 boot 程序找工具，
     /// 所以要先起进程（它回 Ready 表示串口已开、正在等芯片复位），再让芯片复位；
     /// 握手超时就是这个窗口的时长，逐路人工按复位键时这段时间要留够。
+    /// 复位这一下由调用方给 onWaitingReset 决定：给了就在收到 Ready 时调它（固高自动打 DO 脉冲），没给就是等人工按键。
     /// 读输出走事件加队列而不是同步 ReadLine：同步读会一直卡在下一行到来之前，取消和超时都响应不了。
     /// 标准错误也照样在读：不读它的话 stderr 缓冲写满会把工具顶死在那儿，表现为整路不动。
     /// 循环顺序是先取行、取不到才判进程退出，反了会在进程刚退、最后一行还没入队时漏掉结论行。
@@ -92,7 +93,8 @@ namespace TORNPISolution.Service.Devices
             $"-b {_settings.BaudRate} -t {_settings.HandshakeTimeoutSeconds} " +
             $"-chip {(int)_settings.Chip} -size {_settings.EraseSize}";
 
-        public Task<FlashResult> FlashAsync(IProgress<FlashProgress>? onProgress, CancellationToken ct = default)
+        public Task<FlashResult> FlashAsync(
+            IProgress<FlashProgress>? onProgress, Func<string?>? onWaitingReset = null, CancellationToken ct = default)
             => Task.Run<FlashResult>(() =>
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -134,6 +136,7 @@ namespace TORNPISolution.Service.Devices
             var deadline = Environment.TickCount64 + _settings.ProcessTimeoutMs;
             var readyAt = 0L;                 // 收到 Ready 的时刻，用来算握手还剩几秒
             var stage = FlashStage.Idle;
+            var resetHint = "请按复位键";      // 握手倒计时里喊操作人员做什么，收到 Ready 时按复位方式定下来
 
             try
             {
@@ -158,8 +161,30 @@ namespace TORNPISolution.Service.Devices
                         {
                             readyAt = Environment.TickCount64;
                             stage = lineStage;
-                            onProgress?.Report(new FlashProgress(stage, -1,
-                                $"{message}（这一路还剩 {_settings.HandshakeTimeoutSeconds} 秒，请按复位键）"));
+                            var secs = _settings.HandshakeTimeoutSeconds;
+                            string waiting;
+
+                            if (onWaitingReset == null)
+                            {
+                                resetHint = "请按复位键";
+                                waiting = $"这一路还剩 {secs} 秒，{resetHint}";
+                            }
+                            else
+                            {
+                                var resetProblem = onWaitingReset();
+                                if (resetProblem == null)
+                                {
+                                    resetHint = "IO 卡已自动复位，等握手";
+                                    waiting = resetHint;
+                                }
+                                else
+                                {
+                                    resetHint = "自动复位没成，请人工按复位键";
+                                    waiting = $"{resetHint}（{resetProblem}），这一路还剩 {secs} 秒";
+                                }
+                            }
+
+                            onProgress?.Report(new FlashProgress(stage, -1, $"{message}（{waiting}）"));
                             continue;
                         }
 
@@ -201,7 +226,7 @@ namespace TORNPISolution.Service.Devices
                         if (leftMs > 0)
                             onProgress?.Report(new FlashProgress(FlashStage.WaitingReset,
                                 (int)Math.Clamp(leftMs * 100 / handshakeMs, 0, 100),
-                                $"等芯片复位握手，剩 {leftMs / 1000 + 1} 秒（按下这一路的复位键）"));
+                                $"等芯片复位握手，剩 {leftMs / 1000 + 1} 秒（{resetHint}）"));
                     }
 
                     Thread.Sleep(PollMs);

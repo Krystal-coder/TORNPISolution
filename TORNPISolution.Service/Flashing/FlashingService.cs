@@ -14,9 +14,13 @@ namespace TORNPISolution.Service.Flashing
         private readonly IFlashingConfigService _configService;
         private readonly ILogService _log;
 
-        // 本轮的取消闸：调用方的 ct 管整轮（页面上的“停止”），每路再各挂一个 linked 的（卡片右键只停这一路）；只在 RunRoundAsync 活着期间有值、收尾统一 Dispose，同一时刻只有一轮在跑（界面用 FlashRunState 挡着）
-        private CancellationTokenSource? _roundCts;
-        private readonly ConcurrentDictionary<int, CancellationTokenSource> _channelCts = new();
+        // 每路的取消闸：调用方的 ct 管整轮（页面上的"停止"），每路再各挂一个 linked 的（卡片右键只停这一路）。
+        // 键里带上动作：All 开了时间切换时 Flash 段和主控段同时在跑，同一个通道号会各挂一把闸，只按通道号存就会互相覆盖、收尾还会把别人正用的闸拆掉。
+        // 闸由发起那一轮自己登记、自己拆，别轮碰不到；界面用 FlashRunState 挡着不会有两轮同动作并行。
+        private readonly ConcurrentDictionary<(FlashAction, int), CancellationTokenSource> _channelCts = new();
+
+        /// <summary>主控自动复位（固高 IO 卡的 DO）：卡本身是整机测试共用的单例，这里只是烧录这一侧的用法</summary>
+        private readonly GoogolMcuResetter _resetter = new();
 
         public FlashingService(IFlashingConfigService configService, ILogService? log = null)
         {
@@ -24,22 +28,38 @@ namespace TORNPISolution.Service.Flashing
             _log = log ?? new LogService(nameof(FlashingService));
         }
 
+        /// <summary>没勾自动复位就什么都不做（人工按复位是原来的路子，不需要初始化任何东西）。</summary>
+        public async Task<string?> PrepareMcuResetAsync(CancellationToken ct = default)
+        {
+            var config = _configService.Load();
+            return config.UseGoogolReset ? await _resetter.PrepareAsync(ct).ConfigureAwait(false) : null;
+        }
+
+        /// <summary>停这一路：它在几个段里各挂一把闸就都拉掉（并行时右键停通道 3，不能只停到其中一段）。</summary>
         public void CancelChannel(int channel)
         {
-            if (!_channelCts.TryGetValue(channel, out var source))
+            var gates = _channelCts
+                .Where(pair => pair.Key.Item2 == channel)
+                .Select(pair => (pair.Key, pair.Value))
+                .ToList();
+
+            if (gates.Count == 0)
             {
                 _log.Info($"收到停止通道 {channel} 的请求，但本轮没有这一路在跑（已落定或本来没参与）");
                 return;
             }
 
-            try
+            foreach (var (key, source) in gates)
             {
-                source.Cancel();
-                _log.Warn($"已请求停止通道 {channel}：这一路收尾，其余不受影响");
-            }
-            catch (ObjectDisposedException)
-            {
-                // 正好撞上本轮收尾把闸拆了：它已经跑完了，不用再停
+                try
+                {
+                    source.Cancel();
+                    _log.Warn($"已请求停止通道 {channel} 的{key.Item1.ToDisplayText()}：这一路收尾，其余不受影响");
+                }
+                catch (ObjectDisposedException)
+                {
+                    // 正好撞上那一轮收尾把闸拆了：它已经跑完了，不用再停
+                }
             }
         }
 
@@ -49,8 +69,10 @@ namespace TORNPISolution.Service.Flashing
             Action<ChannelFlashReport>? onChannelUpdate,
             CancellationToken ct = default)
         {
-            _roundCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var roundToken = _roundCts.Token;
+            // 本轮的闸挂在方法自己的局部变量上，不存字段：并行两段会各自进来一次，共用字段会把前一段的令牌换成后一段的
+            using var roundCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var roundToken = roundCts.Token;
+            var gates = new List<(FlashAction, int, CancellationTokenSource)>();
             try
             {
                 var config = _configService.Load();
@@ -70,22 +92,14 @@ namespace TORNPISolution.Service.Flashing
 
                 // 一路一个 linked 闸：先给每路配好，再并发开跑，不然右键停第 3 路时会连带把其余七路一起打断
                 foreach (var work in runnable)
-                    _channelCts[work.Channel] = CancellationTokenSource.CreateLinkedTokenSource(roundToken);
-
-                if (action == FlashAction.WizProFlash)
                 {
-                    var download = await DownloadProjectOnceAsync(config.WizPro, runnable, onChannelUpdate, roundToken).ConfigureAwait(false);
-                    if (!download.Success)
-                    {
-                        // 工程数据没进烧录器，后面每一路都不可能成：给同一句原因，别去开八个串口各报一次超时
-                        foreach (var work in runnable)
-                            Finish(work, FlashResult.Fail($"工程数据没下载进去：{download.Message}"), onChannelUpdate);
-                        return Snapshot(works, action);
-                    }
+                    var gate = CancellationTokenSource.CreateLinkedTokenSource(roundToken);
+                    gates.Add((action, work.Channel, gate));
+                    _channelCts[(action, work.Channel)] = gate;
                 }
 
-                await Task.WhenAll(runnable.Select(work =>
-                    RunChannelAsync(work, action, config, onChannelUpdate, _channelCts[work.Channel].Token))).ConfigureAwait(false);
+                await Task.WhenAll(runnable.Zip(gates, (work, gate) =>
+                    RunChannelAsync(work, action, config, onChannelUpdate, gate.Item3.Token))).ConfigureAwait(false);
 
                 var reports = Snapshot(works, action);
                 _log.Info($"本轮{action.ToDisplayText()}结束：成功 {reports.Count(r => r.Success == true)}/{reports.Count}，" +
@@ -94,12 +108,12 @@ namespace TORNPISolution.Service.Flashing
             }
             finally
             {
-                // 闸必须在返回前拆掉：下一轮重建时不留旧令牌，否则上一轮被停的那路会把新一轮一起停掉
-                foreach (var key in _channelCts.Keys)
-                    if (_channelCts.TryRemove(key, out var source)) source.Dispose();
-
-                _roundCts?.Dispose();
-                _roundCts = null;
+                // 闸必须在返回前拆掉：下一轮重建时不留旧令牌，否则上一轮被停的那路会把新一轮一起停掉。只拆自己登记的那几把
+                foreach (var (actionKey, channel, source) in gates)
+                {
+                    _channelCts.TryRemove((actionKey, channel), out _);
+                    source.Dispose();
+                }
             }
         }
 
@@ -138,19 +152,14 @@ namespace TORNPISolution.Service.Flashing
             return works;
         }
 
-        /// <summary>开烧前逐路检查参数，不通过的直接标失败、不参与后面的下载与烧写：放过去只会得到一句握手超时或打不开串口，配置填错现场查半天。</summary>
+        /// <summary>开烧前逐路检查参数，不通过的直接标失败、不参与后面的烧写：放过去只会得到一句握手超时或打不开串口，配置填错现场查半天。</summary>
         private List<ChannelWork> Precheck(
             FlashAction action, FlashingConfig config, IReadOnlyList<ChannelWork> works, Action<ChannelFlashReport>? notify)
         {
-            // 上位机与工程文件路径对所有路都一样，先整体查一遍，缺了就没必要逐路报八遍同样的话
-            var globalProblem = action == FlashAction.WizProFlash ? WizProProjectDownloader.CheckArguments(config.WizPro) : null;
-            if (globalProblem != null)
-                _log.Error($"烧录参数不完整：{globalProblem}");
-
             var runnable = new List<ChannelWork>();
             foreach (var work in works)
             {
-                var problem = globalProblem ?? CheckChannel(action, config, work.Settings);
+                var problem = CheckChannel(action, config, work.Settings);
                 if (problem == null)
                 {
                     runnable.Add(work);
@@ -177,32 +186,6 @@ namespace TORNPISolution.Service.Flashing
             return FreqchipFlasher.CheckArguments(config.Freqchip, settings.FreqchipPortName);
         }
 
-        // ==================== SPI Flash 的工程数据下载（全局一次） ====================
-
-        private async Task<FlashResult> DownloadProjectOnceAsync(
-            WizProFlashSettings settings, IReadOnlyList<ChannelWork> works, Action<ChannelFlashReport>? notify, CancellationToken ct)
-        {
-            foreach (var work in works)
-            {
-                work.State.Stage = FlashStage.Downloading;
-                work.State.Detail = "下载工程数据到烧录器";
-                work.State.Trace.Add($"[{Now()}] 下载工程数据（全局一次，覆盖所有烧录器）");
-                Push(work, notify);
-            }
-
-            var result = await WizProProjectDownloader.DownloadAsync(settings, _log, ct).ConfigureAwait(false);
-
-            foreach (var work in works)
-            {
-                work.State.Detail = result.Success ? "工程数据已下载" : $"工程数据下载失败：{result.Message}";
-                foreach (var line in result.Trace ?? Array.Empty<string>())
-                    work.State.Trace.Add($"[{Now()}] {line}");
-                Push(work, notify);
-            }
-
-            return result;
-        }
-
         // ==================== 每路并发 ====================
 
         /// <summary>单路的全部异常都收在这里：一条路的失败不能把整轮的 WhenAll 打断。</summary>
@@ -214,7 +197,8 @@ namespace TORNPISolution.Service.Flashing
             {
                 var result = action == FlashAction.WizProFlash
                     ? await ProgramWizAsync(work, config.WizPro, notify, ct).ConfigureAwait(false)
-                    : await ProgramFreqchipAsync(work, config.Freqchip, notify, ct).ConfigureAwait(false);
+                    : await ProgramFreqchipAsync(
+                        work, config.Freqchip, ResetActionFor(work, config), notify, ct).ConfigureAwait(false);
 
                 Finish(work, result, notify);
             }
@@ -238,24 +222,65 @@ namespace TORNPISolution.Service.Flashing
             await programmer.OpenAsync(ct).ConfigureAwait(false);
             work.State.Trace.Add($"[{Now()}] 串口 {port} 已打开");
 
+            // 工程数据由厂商上位机下载，本程序不参与，烧录器内部是哪一版没人知道：
+            // 默认每路先问一次 REST 自检，否则它可能把残留数据烧完并回成功码，等于整批假合格。
+            // 不勾自检就直接发 APRG——省掉一次自检等待，代价是内部数据版本得人工保证。
             if (settings.SelfCheckBeforeProgram)
             {
                 Mark(work, FlashStage.SelfChecking, "烧录器自检", notify);
-                if (!await programmer.SelfCheckAsync(ct).ConfigureAwait(false))
-                    return FlashResult.Fail("烧录器自检不通过：内部工程数据异常，要重新下载", 0, FlashStage.SelfChecking);
+
+                bool passed;
+                try
+                {
+                    passed = await programmer.SelfCheckAsync(ct).ConfigureAwait(false);
+                }
+                catch (TimeoutException ex)
+                {
+                    return FlashResult.Fail($"烧录器自检超时：{ex.Message}", 0, FlashStage.SelfChecking);
+                }
+
+                if (!passed)
+                    return FlashResult.Fail("烧录器自检不通过：内部工程数据异常，要用厂商上位机重新下载", 0, FlashStage.SelfChecking);
+            }
+            else
+            {
+                work.State.Trace.Add($"[{Now()}] 已跳过烧录器自检（烧录设置里没勾「启动烧写前复位自检」）");
             }
 
             return await programmer.ProgramAsync(ProgressFor(work, notify), ct).ConfigureAwait(false);
         }
 
+        /// <summary>主控段一路：起命令行工具烧这一路。</summary>
+        /// <param name="onWaitingReset">工具报 Ready、需要芯片复位那一刻要做的动作（勾了固高自动复位就是打 DO 脉冲）；为空表示等人工按复位</param>
         private async Task<FlashResult> ProgramFreqchipAsync(
-            ChannelWork work, FreqchipFlashSettings settings, Action<ChannelFlashReport>? notify, CancellationToken ct)
+            ChannelWork work, FreqchipFlashSettings settings, Func<string?>? onWaitingReset,
+            Action<ChannelFlashReport>? notify, CancellationToken ct)
         {
             var port = work.Settings.FreqchipPortName;
             using IFreqchipFlasher flasher = new FreqchipFlasher(work.Channel, port, settings, _log);
 
             Mark(work, FlashStage.WaitingReset, "启动烧录工具", notify);
-            return await flasher.FlashAsync(ProgressFor(work, notify), ct).ConfigureAwait(false);
+            return await flasher.FlashAsync(ProgressFor(work, notify), onWaitingReset, ct).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// 这一路的自动复位动作：没勾固高或卡没开成返回 null，工具那边就等人工按复位键。
+        /// 包一层的目的是把复位这一下记进明细——现场只看结果分不清这一路是程序打的脉冲还是人按的，出握手超时时无从下手。
+        /// </summary>
+        private Func<string?>? ResetActionFor(ChannelWork work, FlashingConfig config)
+        {
+            var pulse = _resetter.ResetterFor(config, work.Channel);
+            if (pulse == null) return null;
+
+            return () =>
+            {
+                var problem = pulse();
+                work.State.Trace.Add(problem == null
+                    ? $"[{Now()}] 固高 IO 卡已对这一路打复位脉冲"
+                    : $"[{Now()}] 固高复位没成：{problem}，这一路退回人工按复位键");
+                _log.Info($"{work.Name} 主控自动复位：{(problem ?? "DO 脉冲已打出")}");
+                return problem;
+            };
         }
 
         // ==================== 状态推进与上报 ====================
