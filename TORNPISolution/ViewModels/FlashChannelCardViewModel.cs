@@ -97,6 +97,7 @@ namespace TORNPISolution.ViewModels
                 OnPropertyChanged(nameof(HasResult));
                 OnPropertyChanged(nameof(Visual));
                 OnPropertyChanged(nameof(IsSettled));
+                OnPropertyChanged(nameof(ShowPercentText));
             }
         }
 
@@ -110,6 +111,7 @@ namespace TORNPISolution.ViewModels
                 OnPropertyChanged(nameof(PercentText));
                 OnPropertyChanged(nameof(PercentValue));
                 OnPropertyChanged(nameof(ShowProgress));
+                OnPropertyChanged(nameof(ShowPercentText));
             }
         }
 
@@ -170,6 +172,9 @@ namespace TORNPISolution.ViewModels
         /// <summary>设备这一步有没有给出可算的比例</summary>
         public bool ShowProgress => Percent >= 0;
 
+        /// <summary>落定后进度条已到 100%，不再重复显示 100% 文字，给耗时和结论留位置</summary>
+        public bool ShowPercentText => ShowProgress && !IsSettled;
+
         /// <summary>结果角标：没结论时显示当前阶段，避免段上一片空白</summary>
         public string ResultText => Success switch
         {
@@ -192,7 +197,7 @@ namespace TORNPISolution.ViewModels
             Percent = report.Percent;
             Detail = report.Detail;
             Trace = report.Trace;
-            RawLog = report.Result?.Trace ?? Array.Empty<string>();
+            RawLog = report.RawLog;
             ElapsedText = report.Elapsed.TotalSeconds >= 0.1 ? $"{report.Elapsed.TotalSeconds:0.#}s" : string.Empty;
             Success = report.Success;
             Stage = report.Stage;      // 放最后：它要触发的派生属性依赖上面几项已经就位
@@ -230,7 +235,6 @@ namespace TORNPISolution.ViewModels
     {
         private readonly FlashChannelSettings _settings;
 
-        private bool _enabled;
         private bool _selected = true;
         private bool _isBusy;
         private string _wizProPortName;
@@ -240,11 +244,10 @@ namespace TORNPISolution.ViewModels
         {
             Channel = channel;
             _settings = settings;
-            _enabled = settings.Enabled;
-            // 本轮默认跟着"参与整批"走：关掉的那一路没接板子，开烧时也就不替它勾上
-            _selected = settings.Enabled;
-            _wizProPortName = settings.WizProPortName;
-            _freqchipPortName = settings.FreqchipPortName;
+            _wizProPortName = settings.WizProPortName?.Trim() ?? string.Empty;
+            _freqchipPortName = settings.FreqchipPortName?.Trim() ?? string.Empty;
+            _settings.WizProPortName = _wizProPortName;
+            _settings.FreqchipPortName = _freqchipPortName;
 
             Rows = new[]
             {
@@ -277,23 +280,25 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>这一路是否参与整批（关掉后整批跳过它，单独点名仍可烧）</summary>
-        public bool Enabled
-        {
-            get => _enabled;
-            set
-            {
-                if (!SetProperty(ref _enabled, value)) return;
-                _settings.Enabled = value;
-            }
-        }
-
         /// <summary>本轮要不要烧这一路</summary>
         public bool Selected
         {
             get => _selected;
-            set => SetProperty(ref _selected, value);
+            set
+            {
+                if (!SetProperty(ref _selected, value)) return;
+                OnPropertyChanged(nameof(StatusBadgeText));
+                OnPropertyChanged(nameof(StatusBadgeVisible));
+                OnPropertyChanged(nameof(CardBadgeVisible));
+            }
         }
+
+        public string StatusBadgeText => Selected ? ResultText : "未参与";
+
+        public bool StatusBadgeVisible => !Selected || HasResult;
+
+        /// <summary>卡片底部只提示未参与；段结果由各芯片行自己显示，避免整路结论重复</summary>
+        public bool CardBadgeVisible => !Selected;
 
         /// <summary>本通道烧录器串口（SPI Flash 用）</summary>
         public string WizProPortName
@@ -301,6 +306,7 @@ namespace TORNPISolution.ViewModels
             get => _wizProPortName;
             set
             {
+                value = value?.Trim() ?? string.Empty;
                 if (!SetProperty(ref _wizProPortName, value)) return;
                 _settings.WizProPortName = value;
                 Rows[0].RaisePortChanged();
@@ -313,6 +319,7 @@ namespace TORNPISolution.ViewModels
             get => _freqchipPortName;
             set
             {
+                value = value?.Trim() ?? string.Empty;
                 if (!SetProperty(ref _freqchipPortName, value)) return;
                 _settings.FreqchipPortName = value;
                 Rows[1].RaisePortChanged();
@@ -450,6 +457,8 @@ namespace TORNPISolution.ViewModels
             OnPropertyChanged(nameof(Success));
             OnPropertyChanged(nameof(ResultText));
             OnPropertyChanged(nameof(HasResult));
+            OnPropertyChanged(nameof(StatusBadgeText));
+            OnPropertyChanged(nameof(StatusBadgeVisible));
             OnPropertyChanged(nameof(Visual));
         }
     }

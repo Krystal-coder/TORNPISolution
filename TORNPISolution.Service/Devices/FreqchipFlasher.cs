@@ -11,7 +11,7 @@ namespace TORNPISolution.Service.Devices
     /// 工具的握手原理决定了顺序不能反：芯片只在一上电那一刻用内部 boot 程序找工具，
     /// 所以要先起进程（它回 Ready 表示串口已开、正在等芯片复位），再让芯片复位；
     /// 握手超时就是这个窗口的时长，逐路人工按复位键时这段时间要留够。
-    /// 复位这一下由调用方给 onWaitingReset 决定：给了就在收到 Ready 时调它（固高自动打 DO 脉冲），没给就是等人工按键。
+    /// 复位这一下由调用方给 onWaitingReset 决定：给了就在收到 Ready 时调它（固高自动拉低 DO 并保持），没给就是等人工按键。
     /// 读输出走事件加队列而不是同步 ReadLine：同步读会一直卡在下一行到来之前，取消和超时都响应不了。
     /// 标准错误也照样在读：不读它的话 stderr 缓冲写满会把工具顶死在那儿，表现为整路不动。
     /// 循环顺序是先取行、取不到才判进程退出，反了会在进程刚退、最后一行还没入队时漏掉结论行。
@@ -43,7 +43,7 @@ namespace TORNPISolution.Service.Devices
                 throw new ArgumentException($"通道 {channel} 没有配烧录串口（烧录配置里这一路的 FreqchipPortName 是空的）", nameof(portName));
 
             Channel = channel;
-            PortName = portName;
+            PortName = portName.Trim();
             _tag = $"主控烧录通道{channel}";
             _log = log ?? new LogService($"{nameof(FreqchipFlasher)}:CH{channel}");
         }
@@ -94,7 +94,8 @@ namespace TORNPISolution.Service.Devices
             $"-chip {(int)_settings.Chip} -size {_settings.EraseSize}";
 
         public Task<FlashResult> FlashAsync(
-            IProgress<FlashProgress>? onProgress, Func<string?>? onWaitingReset = null, CancellationToken ct = default)
+            IProgress<FlashProgress>? onProgress, Func<string?>? onWaitingReset = null,
+            CancellationToken ct = default, Action<string>? onOutput = null)
             => Task.Run<FlashResult>(() =>
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -108,6 +109,8 @@ namespace TORNPISolution.Service.Devices
 
             var trace = new List<string>();
             var lines = new ConcurrentQueue<string>();
+            var outputDrained = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var openOutputStreams = 2;
             var handshakeMs = Math.Clamp(_settings.HandshakeTimeoutSeconds, 1, 30) * 1000L;
 
             using var process = new Process
@@ -127,7 +130,14 @@ namespace TORNPISolution.Service.Devices
 
             void OnOutput(object? sender, DataReceivedEventArgs e)
             {
-                if (e.Data != null) lines.Enqueue(e.Data);
+                if (e.Data != null)
+                {
+                    lines.Enqueue(e.Data);
+                    return;
+                }
+
+                if (Interlocked.Decrement(ref openOutputStreams) == 0)
+                    outputDrained.TrySetResult(true);
             }
 
             process.OutputDataReceived += OnOutput;
@@ -153,6 +163,7 @@ namespace TORNPISolution.Service.Devices
                     {
                         trace.Add(line);
                         _log.Debug($"{_tag} {line}");
+                        onOutput?.Invoke(line);
 
                         var verdict = ParseLine(line, out var lineStage, out var percent, out var code, out var message);
                         if (verdict == LineVerdict.Ignored) continue;
@@ -207,9 +218,28 @@ namespace TORNPISolution.Service.Devices
                     // 没新输出：先看进程是不是自己退了，再看总超时，最后刷握手倒计时
                     if (process.HasExited)
                     {
-                        _log.Error($"{_tag} 工具退出但没给出结论行（退出码 {process.ExitCode}）");
-                        return FlashResult.Fail($"烧录工具没给出结论就退出了（退出码 {process.ExitCode}，原始输出见明细）",
-                            0, FlashStage.Failed, trace);
+                        while (!outputDrained.Task.IsCompleted)
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            if (Environment.TickCount64 > deadline)
+                            {
+                                KillTree(process);
+                                _log.Error($"{_tag} 工具已退出但输出仍未读完，超过 {_settings.ProcessTimeoutMs}ms 后已停止等待");
+                                return FlashResult.Fail($"烧录工具退出后输出仍未读完，已停止等待（超过 {_settings.ProcessTimeoutMs / 1000} 秒）",
+                                    0, FlashStage.Failed, trace);
+                            }
+
+                            outputDrained.Task.Wait(PollMs);
+                        }
+
+                        if (lines.IsEmpty)
+                        {
+                            _log.Error($"{_tag} 工具退出但没给出结论行（退出码 {process.ExitCode}）");
+                            return FlashResult.Fail($"烧录工具没给出结论就退出了（退出码 {process.ExitCode}，原始输出见明细）",
+                                0, FlashStage.Failed, trace);
+                        }
+
+                        continue;
                     }
 
                     if (Environment.TickCount64 > deadline)

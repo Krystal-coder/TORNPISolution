@@ -35,11 +35,11 @@ namespace TORNPISolution.Service.Flashing
             {
                 Directory.CreateDirectory(StorageRoot);
                 var path = Path.Combine(StorageRoot, $"flash-{DateTime.Now:yyyy-MM-dd}.csv");
-                var isNew = !File.Exists(path);
                 var now = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
 
                 lock (_writeLock)
                 {
+                    var isNew = !File.Exists(path);
                     using var writer = new StreamWriter(path, append: true, Utf8WithBom);
                     if (isNew) writer.WriteLine(Header);
 

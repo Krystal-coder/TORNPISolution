@@ -46,12 +46,15 @@ namespace TORNPISolution.Views
             if (_hookedRows != null) foreach (var row in _hookedRows) row.PropertyChanged += OnRowPropertyChanged;
 
             ScrollTraceToEnd();
+            ScrollRawToEnd();
         }
 
         private void OnRowPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(FlashChannelRowViewModel.Trace))
                 ScrollTraceToEnd();
+            else if (e.PropertyName == nameof(FlashChannelRowViewModel.RawLog))
+                ScrollRawToEnd();
         }
 
         private void ScrollTraceToEnd()
@@ -60,6 +63,14 @@ namespace TORNPISolution.Views
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 TraceScroll.ScrollToEnd();
+            }), System.Windows.Threading.DispatcherPriority.Background);
+        }
+
+        private void ScrollRawToEnd()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                RawScroll.ScrollToEnd();
             }), System.Windows.Threading.DispatcherPriority.Background);
         }
 
@@ -110,9 +121,7 @@ namespace TORNPISolution.Views
                 Dispatcher.BeginInvoke(new Action(() => Focus()), System.Windows.Threading.DispatcherPriority.Input);
         }
 
-        // ==================== 卡片右键：只跑这一路 / 只停这一路（参数不在这里改，走菜单「配置 → 烧录配置」）====================
-
-        private void ChannelStart_Click(object sender, RoutedEventArgs e) => ViewModel?.StartChannel(CardUnderMenu(sender));
+        // ==================== 本轮选择与单路收尾（参数不在这里改，走菜单「配置 → 烧录配置」）====================
 
         /// <summary>停止测试：只停被右键的那一路，其余路照常跑完</summary>
         private void ChannelStop_Click(object sender, RoutedEventArgs e) => ViewModel?.StopChannel(CardUnderMenu(sender));

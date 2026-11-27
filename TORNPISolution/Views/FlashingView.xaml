@@ -50,6 +50,12 @@
                     <Setter Property="Background" Value="{StaticResource Brush.Skipped.Light}"/>
                     <Setter Property="BorderBrush" Value="{StaticResource Brush.Skipped}"/>
                 </DataTrigger>
+                <DataTrigger Binding="{Binding Selected}" Value="False">
+                    <Setter Property="Opacity" Value="0.55"/>
+                    <Setter Property="Background" Value="#F1F3F5"/>
+                    <Setter Property="BorderBrush" Value="#D5DBE2"/>
+                    <Setter Property="BorderThickness" Value="1"/>
+                </DataTrigger>
             </Style.Triggers>
         </Style>
 
@@ -76,6 +82,13 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="Style.CardBadgeSelection" TargetType="Border" BasedOn="{StaticResource Style.CardBadge}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Selected}" Value="False">
+                    <Setter Property="Background" Value="{StaticResource Brush.Skipped}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="Style.CardBadgeText" TargetType="TextBlock">
             <Setter Property="FontSize" Value="10"/>
             <Setter Property="FontWeight" Value="Bold"/>
@@ -92,8 +105,6 @@
             <Border Style="{StaticResource Style.FlashCard}">
                 <Border.ContextMenu>
                     <ContextMenu>
-                        <MenuItem Header="开始测试" Click="ChannelStart_Click"
-                                  ToolTip="只烧这一路（哪怕它没勾参与整批）；本轮已有别的路在跑时不会叠开"/>
                         <MenuItem Header="停止测试" Click="ChannelStop_Click"
                                   ToolTip="只停这一路，其余路照常跑完"/>
                     </ContextMenu>
@@ -110,15 +121,14 @@
                     <DockPanel Grid.Row="0" LastChildFill="False">
                         <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Selected, Mode=TwoWay}"
                                   IsEnabled="{Binding IsIdle}" VerticalAlignment="Center"
-                                  ToolTip="本轮要不要烧这一路（勾掉的路不会报错，只会一直停在等待开始）">
-                            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="Bold"
-                                       Foreground="{StaticResource Brush.Text.Main}" Margin="6,0,0,0"/>
+                                  ToolTip="本轮执行：勾上的通道参与烧录，未勾选的通道不参与也不校验">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="本轮执行" FontSize="11" Margin="6,0,10,0"
+                                           Foreground="{StaticResource Brush.Text.Sub}"/>
+                                <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="Bold"
+                                           Foreground="{StaticResource Brush.Text.Main}"/>
+                            </StackPanel>
                         </CheckBox>
-                        <Border DockPanel.Dock="Right" Style="{StaticResource Style.CardBadge}"
-                                VerticalAlignment="Center"
-                                Visibility="{Binding HasResult, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="{Binding ResultText}" Style="{StaticResource Style.CardBadgeText}"/>
-                        </Border>
                     </DockPanel>
 
                     <TextBlock Grid.Row="1" Margin="0,4,0,0" Text="{Binding Name}"
@@ -138,15 +148,17 @@
                                             Visibility="{Binding Visible, Converter={StaticResource BoolToVisibility}}">
                                     <DockPanel LastChildFill="False">
                                         <Border DockPanel.Dock="Right" Style="{StaticResource Style.CardBadge}"
-                                                VerticalAlignment="Center"
+                                                VerticalAlignment="Center" Margin="8,0,0,0"
                                                 Visibility="{Binding HasResult, Converter={StaticResource BoolToVisibility}}">
                                             <TextBlock Text="{Binding ResultText}" Style="{StaticResource Style.CardBadgeText}"/>
                                         </Border>
                                         <TextBlock DockPanel.Dock="Right" Text="{Binding ElapsedText}"
-                                                   Style="{StaticResource Style.CardField}" VerticalAlignment="Center"/>
+                                                   Style="{StaticResource Style.CardField}"
+                                                   Margin="0,0,8,0" VerticalAlignment="Center"/>
                                         <TextBlock DockPanel.Dock="Right" Text="{Binding PercentText}" FontSize="11"
-                                                   FontWeight="Bold" Margin="6,0,0,0" VerticalAlignment="Center"
-                                                   Foreground="{StaticResource Brush.Primary}"/>
+                                                   FontWeight="Bold" Margin="0,0,8,0" VerticalAlignment="Center"
+                                                   Foreground="{StaticResource Brush.Primary}"
+                                                   Visibility="{Binding ShowPercentText, Converter={StaticResource BoolToVisibility}}"/>
                                         <TextBlock DockPanel.Dock="Left" Text="{Binding Title}" FontSize="11"
                                                    FontWeight="SemiBold" VerticalAlignment="Center"
                                                    Foreground="{StaticResource Brush.Text.Sub}"/>
@@ -168,6 +180,12 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+
+                    <Border Grid.Row="4" Style="{StaticResource Style.CardBadgeSelection}"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,6,0,0"
+                            Visibility="{Binding CardBadgeVisible, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="{Binding StatusBadgeText}" Style="{StaticResource Style.CardBadgeText}"/>
+                    </Border>
                 </Grid>
             </Border>
         </DataTemplate>
@@ -263,10 +281,10 @@
                     <CheckBox Content="启用条码" IsChecked="{Binding RequireBarcode}" Margin="14,0,0,0"
                               VerticalAlignment="Center" IsEnabled="{Binding IsIdle}" FontSize="13"
                               ToolTip="勾选后，参与本轮烧录的每一路都必须先扫条码，缺一路就不开始；不勾则保持原流程。点一下通道卡片再扫码，条码直接落到那张卡片上"/>
-                    <!-- 主控复位方式：调试期要在"IO 卡自动打脉冲"与"人工按键"之间来回切，所以工具条上给一颗；脉宽等参数在烧录配置里改 -->
+                    <!-- 主控复位方式：调试期要在"IO 卡自动复位"与"人工按键"之间来回切，所以工具条上给一颗；复位等待等参数在烧录配置里改 -->
                     <CheckBox Content="固高复位" IsChecked="{Binding UseGoogolReset}" Margin="14,0,0,0"
                               VerticalAlignment="Center" IsEnabled="{Binding IsIdle}" FontSize="13"
-                              ToolTip="勾选后：本路烧录工具报 Ready 时由固高 IO 卡打一发高脉冲复位（D000~D007 接 RST1~RST8）；不勾保持人工按这一路的复位键。IO 卡初始化不成只提示一声，本轮主控复位退回人工按，不拦烧录。脉宽与初始化口径见「配置 → 烧录配置 → 烧录设置」"/>
+                              ToolTip="勾选后：每轮开始把 D000~D007 对应位置高，本路烧录工具报 Ready 时由固高 IO 卡拉低并保持低电平，下一轮再恢复高；不勾保持人工按这一路的复位键。IO 卡初始化不成只提示一声，本轮主控复位退回人工按，不拦烧录。等待时间与初始化口径见「配置 → 烧录配置 → 烧录设置」"/>
                     <Border Background="#EEF2F7" CornerRadius="4" Padding="8,3" Margin="12,0,0,0"
                             VerticalAlignment="Center">
                         <TextBlock Text="{Binding PhaseText}" FontSize="12" FontWeight="SemiBold"
@@ -276,9 +294,11 @@
 
                 <StackPanel Grid.Row="0" Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="全选" Style="{StaticResource Style.ToolButton}"
-                            Command="{Binding CheckAllChannelsCommand}" ToolTip="把已启用的路都勾上"/>
+                            Command="{Binding CheckAllChannelsCommand}" IsEnabled="{Binding IsIdle}"
+                            ToolTip="选择全部通道参与本轮烧录"/>
                     <Button Content="全不选" Style="{StaticResource Style.ToolButton}"
-                            Command="{Binding UncheckAllChannelsCommand}"/>
+                            Command="{Binding UncheckAllChannelsCommand}" IsEnabled="{Binding IsIdle}"
+                            ToolTip="取消全部通道的本轮参与"/>
                     <Button Content="清空结果" Style="{StaticResource Style.ToolButton}"
                             Command="{Binding ResetResultsCommand}"/>
                     <Button Content="停止" Style="{StaticResource Style.ToolButton}"
@@ -428,8 +448,14 @@
                                        Text="{Binding SelectedCard.Name, StringFormat=位号：{0}}"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
-                            <Border Style="{StaticResource Style.CardBadge}" DataContext="{Binding SelectedCard}">
-                                <TextBlock Text="{Binding ResultText}" Style="{StaticResource Style.CardBadgeText}"/>
+                            <Button Content="单路烧录" Style="{StaticResource Style.ToolButton}" Margin="0,0,8,0"
+                                    Command="{Binding StartSelectedChannelCommand}"
+                                    CommandParameter="{Binding SelectedCard}"
+                                    ToolTip="只烧当前这一路，并自动把它勾入本轮"/>
+                            <Border Style="{StaticResource Style.CardBadge}" DataContext="{Binding SelectedCard}"
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding StatusBadgeVisible, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="{Binding StatusBadgeText}" Style="{StaticResource Style.CardBadgeText}"/>
                             </Border>
                         </StackPanel>
                     </Grid>
@@ -460,7 +486,7 @@
                         </TabItem>
 
                         <TabItem Header="报文">
-                            <ScrollViewer Margin="0,8,0,8"
+                            <ScrollViewer x:Name="RawScroll" Margin="0,8,0,8"
                                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="0">
                                 <ItemsControl ItemsSource="{Binding SelectedCard.Rows}"
                                               ItemTemplate="{StaticResource Tpl.RowRawSection}"/>
@@ -478,15 +504,11 @@
             </Border>
         </Grid>
 
-        <!-- 状态条：提示、校验问题、探测结果、记录目录 -->
-        <Border Grid.Row="2" Margin="0,10,0,0" Style="{StaticResource Style.PanelCard}" Padding="14,8">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0">
+        <!-- 状态条：提示、校验问题、探测结果 -->
+        <Border Grid.Row="2" Height="96" Margin="0,10,0,0" Style="{StaticResource Style.PanelCard}" Padding="14,8">
+            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Padding="0">
+                <StackPanel>
                     <TextBlock Text="{Binding StatusText}" FontSize="12" TextWrapping="Wrap"
                                Foreground="{StaticResource Brush.Text.Main}"
                                Visibility="{Binding HasStatusText, Converter={StaticResource BoolToVisibility}}"/>
@@ -498,15 +520,7 @@
                     <TextBlock Text="{Binding DetectText}" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"
                                TextWrapping="Wrap" Margin="0,4,0,0"/>
                 </StackPanel>
-
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding RecordDirectory, StringFormat=记录目录：{0}}"
-                               Style="{StaticResource Style.SubText}" HorizontalAlignment="Right"/>
-                    <Button Content="打开记录文件夹" Style="{StaticResource Style.ToolButton}" HorizontalAlignment="Right"
-                            Margin="0,4,0,0" Command="{Binding OpenRecordFolderCommand}"
-                            ToolTip="一轮每通道一行，按日期一个 CSV；MES 接口没定之前，追溯全靠这份文件"/>
-                </StackPanel>
-            </Grid>
+            </ScrollViewer>
         </Border>
     </Grid>
 </UserControl>

@@ -14,8 +14,14 @@ namespace TORNPISolution.Share.Models
         string Detail,
         FlashResult? Result,
         IReadOnlyList<string> Trace,
-        TimeSpan Elapsed)
+        TimeSpan Elapsed,
+        IReadOnlyList<string>? LiveOutput = null)
     {
+        /// <summary>本轮设备原文：执行中取实时快照，落定后兼容最终结果携带的完整 trace</summary>
+        public IReadOnlyList<string> RawLog => LiveOutput is { Count: > 0 }
+            ? LiveOutput
+            : Result?.Trace ?? Array.Empty<string>();
+
         /// <summary>这一路本轮是否已经落定（不再变化）</summary>
         public bool IsSettled => Stage is FlashStage.Succeeded or FlashStage.Failed or FlashStage.Skipped or FlashStage.Canceled;
 

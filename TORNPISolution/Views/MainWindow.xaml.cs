@@ -243,6 +243,8 @@ namespace TORNPISolution.Views
         /// <summary>配置 → 烧录配置：打开两颗芯片的全局参数对话框（直接吃烧录页那份活配置，不另存一份）</summary>
         private void MenuFlashingConfig_Click(object sender, RoutedEventArgs e)
         {
+            if (!ViewModel.Flashing.TryOpenConfig()) return;
+
             new FlashConfigWindow(ViewModel.Flashing) { Owner = this }.ShowDialog();
         }
 

@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.IO;
 using System.IO.Ports;
 using System.Windows;
 using System.Windows.Input;
@@ -49,6 +48,7 @@ namespace TORNPISolution.ViewModels
 
         private FlashingConfig _config = new();
         private CancellationTokenSource? _roundCts;
+        private IReadOnlyDictionary<int, string>? _roundBarcodes;
         private Stopwatch? _roundWatch;
         // 一轮真正跑完（含写记录）后置位，关窗口时靠它等收尾
         private TaskCompletionSource? _roundDone;
@@ -92,9 +92,10 @@ namespace TORNPISolution.ViewModels
             SaveConfigCommand = new RelayCommand(SaveConfig, () => !IsRunning);
             RefreshPortsCommand = new RelayCommand(RefreshPorts);
             DetectProgrammersCommand = new RelayCommand(async () => await DetectProgrammersAsync(), () => !IsRunning && !IsDetecting);
-            OpenRecordFolderCommand = new RelayCommand(OpenRecordFolder);
             CheckAllChannelsCommand = new RelayCommand(() => SetAllSelected(true), () => !IsRunning);
             UncheckAllChannelsCommand = new RelayCommand(() => SetAllSelected(false), () => !IsRunning);
+            StartSelectedChannelCommand = new RelayCommand<FlashChannelCardViewModel?>(
+                StartChannel, card => !IsRunning && !IsDetecting && !TestRunState.IsRunning && card != null);
             CopyTraceCommand = new RelayCommand(CopyTraceToClipboard, () => SelectedCard != null);
             SelectFlashCommand = new RelayCommand(() => SelectedJob = FlashJob.WizProFlash, () => !IsRunning);
             SelectFreqchipCommand = new RelayCommand(() => SelectedJob = FlashJob.FreqchipMcu, () => !IsRunning);
@@ -189,13 +190,11 @@ namespace TORNPISolution.ViewModels
             new(FreqchipChip.Series508x, "508x 系列"),
         };
 
-        /// <summary>记录目录（界面底部显示，并给"打开记录文件夹"用）</summary>
-        public string RecordDirectory => _records.StorageDirectory;
-
         /// <summary>从盘上重读配置并按最新通道清单重建卡片（换治具、或手工改过文件后用）</summary>
         public void LoadConfig()
         {
             _config = _configService.Load();
+            OnPropertyChanged(nameof(UseGoogolReset));
             RefreshPorts();
 
             Channels.Clear();
@@ -218,17 +217,14 @@ namespace TORNPISolution.ViewModels
             ValidateConfig();
         }
 
-        /// <summary>刷新串口列表：已保存但当前不在本机列表里的口也留着——USB 临时掉线时若把它从下拉里抹掉，绑定会让配置看着像被清空了，操作人员不知道该填什么。</summary>
+        /// <summary>刷新串口列表：只保留系统当前枚举到的口，已消失的配置值仍留在输入框里并由校验提示，不再混进下拉选项。</summary>
         private void RefreshPorts()
         {
-            var ports = SerialPort.GetPortNames().Distinct().OrderBy(p => p).ToList();
-            foreach (var saved in Channels.SelectMany(c => new[] { c.WizProPortName, c.FreqchipPortName }))
-            {
-                if (!string.IsNullOrWhiteSpace(saved) && !ports.Contains(saved, StringComparer.OrdinalIgnoreCase))
-                    ports.Add(saved);
-            }
+            AvailablePorts = SerialPort.GetPortNames()
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(p => p)
+                .ToList();
 
-            AvailablePorts = ports;
             OnPropertyChanged(nameof(AvailablePorts));
             OnPropertyChanged(nameof(AvailablePortsText));
             ValidateConfig();
@@ -357,6 +353,14 @@ namespace TORNPISolution.ViewModels
 
         /// <summary>探测进行中的提示文字</summary>
         public string IsDetectingText => IsDetecting ? "探测中：逐个串口发 RDMC 读设备自报的通道号（每个口要等它回应或超时）" : string.Empty;
+
+        public bool TryOpenConfig()
+        {
+            if (!IsRunning && !IsDetecting) return true;
+
+            StatusText = IsRunning ? "烧录正在运行，不能打开烧录配置" : "正在探测烧录器，不能打开烧录配置";
+            return false;
+        }
 
         /// <summary>本轮轮次号（与记录文件里的轮次列一致，事后按它聚合整批）</summary>
         public string RoundId
@@ -503,23 +507,23 @@ namespace TORNPISolution.ViewModels
         public ICommand SaveConfigCommand { get; }
         public ICommand RefreshPortsCommand { get; }
         public ICommand DetectProgrammersCommand { get; }
-        public ICommand OpenRecordFolderCommand { get; }
         public ICommand CheckAllChannelsCommand { get; }
         public ICommand UncheckAllChannelsCommand { get; }
+        public ICommand StartSelectedChannelCommand { get; }
         public ICommand CopyTraceCommand { get; }
         public ICommand SelectFlashCommand { get; }
         public ICommand SelectFreqchipCommand { get; }
         public ICommand SelectAllCommand { get; }
 
-        /// <summary>本轮要烧的通道号：勾了且启用的那些</summary>
+        /// <summary>本轮要烧的通道号：只按卡片上唯一一份「本轮执行」选择</summary>
         public List<int> TargetChannels => Channels
-            .Where(c => c.Selected && c.Enabled)
+            .Where(c => c.Selected)
             .Select(c => c.Channel)
             .ToList();
 
         private void SetAllSelected(bool value)
         {
-            foreach (var card in Channels.Where(c => c.Enabled)) card.Selected = value;
+            foreach (var card in Channels) card.Selected = value;
         }
 
         // ==================== 开轮与收轮 ====================
@@ -527,7 +531,7 @@ namespace TORNPISolution.ViewModels
         /// <summary>开一轮：先把界面配置落盘，再做一次校验，有拦着的问题直接不烧并写在提示里——现场宁可被拦住，也不要在八张卡片上看到同一句超时。</summary>
         private void StartRound() => StartRoundCore(null);
 
-        /// <summary>卡片右键“开始测试”：只烧这一路，哪怕它没勾参与整批；与整批跑走同一条开轮代码，差别只在点名了哪几路，校验只做一套。</summary>
+        /// <summary>明细里的「单路烧录」：只烧这一路并自动纳入本轮；与整批跑走同一条开轮代码，差别只在点名了哪几路。</summary>
         public void StartChannel(FlashChannelCardViewModel? card)
         {
             if (card == null) return;
@@ -557,13 +561,13 @@ namespace TORNPISolution.ViewModels
             StatusText = $"已请求停止{card.Title}：这一路自己收尾，其余几路照常跑完";
         }
 
-        /// <summary>开轮真正入口：only 为 null 就是整批（勾了且启用的那些路），点名就是卡片右键单独跑那几路</summary>
+        /// <summary>开轮真正入口：only 为 null 就是本轮勾选的路，点名就是明细里单路烧录的那一路</summary>
         private void StartRoundCore(IReadOnlyList<int>? only)
         {
             _log.Info($"{DateTime.Now} Start calling the FlashingViewModel.StartRoundCore() method . {Environment.NewLine}");
             try
             {
-                // 右键"开始测试"不经过命令的 CanExecute，运行期闸门必须在这里再补一道：不拦的话测试方案（整机或单板）跑着时右键能开出一轮并发烧录，两边抢同一批串口与仪器
+                // 单路入口保留公开方法，运行期闸门必须在这里再补一道：不拦的话测试方案（整机或单板）跑着时仍能开出一轮并发烧录，两边抢同一批串口与仪器
                 if (IsRunning)
                 {
                     StatusText = "本轮还在跑，不要再开一轮（两套设备共用这些串口，同时开两班会互抢）";
@@ -578,6 +582,11 @@ namespace TORNPISolution.ViewModels
                 }
 
                 var targets = only?.ToList() ?? TargetChannels;
+                if (only != null)
+                    foreach (var channel in targets)
+                        if (_cardsByChannel.TryGetValue(channel, out var card))
+                            card.Selected = true;
+
                 if (targets.Count == 0)
                 {
                     StatusText = "本轮没勾要烧的通道：勾掉的路不会报错，只会一直停在\"等待开始\"";
@@ -606,6 +615,11 @@ namespace TORNPISolution.ViewModels
                         if (_cardsByChannel.TryGetValue(t, out var card))
                             _log.Info($"{card.Title} 条码：{card.Barcode}");
                 }
+
+                _roundBarcodes = targets
+                    .Where(t => _cardsByChannel.TryGetValue(t, out var card)
+                        && !string.IsNullOrWhiteSpace(card.Barcode))
+                    .ToDictionary(t => t, t => _cardsByChannel[t].Barcode);
 
                 var issues = BuildIssues(targets);
                 if (issues.Count > 0)
@@ -698,12 +712,12 @@ namespace TORNPISolution.ViewModels
         }
 
         /// <summary>
-        /// 勾了固高自动复位、本轮又要烧主控时，开烧前先把 IO 卡初始化好：初始化不成不拦烧录，
-        /// 只弹窗告知改回人工按复位（卡坏了是维护的事，不该把整批停在半路），后面每一路到 Ready 时工具那边自然喊人工按键。
+        /// 本轮要烧主控时先打开自动复位用的固高 IO 卡，并把 D000~D007 置高；等工具报 Ready 后再把目标 DO 拉低并保持。
+        /// 初始化不成不拦烧录，只提示并退回人工按复位。
         /// </summary>
         private async Task EnsureMcuResetReadyAsync(FlashAction[] phases, CancellationToken ct)
         {
-            if (!_config.UseGoogolReset || !phases.Contains(FlashAction.FreqchipMcu)) return;
+            if (!phases.Contains(FlashAction.FreqchipMcu)) return;
 
             var problem = await _flashing.PrepareMcuResetAsync(ct).ConfigureAwait(false);
             if (problem == null || ct.IsCancellationRequested) return;   // 初始化途中被停就不弹了，这一轮根本不烧
@@ -778,7 +792,7 @@ namespace TORNPISolution.ViewModels
         {
             var reports = await RunPhaseAsync(phase, targets, ct).ConfigureAwait(false);
             foreach (var report in reports) _pending[(report.Action, report.Channel)] = report;
-            if (reports.Count > 0) _records.AppendRound(RoundId, reports);   // 写盘在后台线程，不挡界面刷新
+            if (reports.Count > 0) _records.AppendRound(RoundId, reports, _roundBarcodes);   // 写盘在后台线程，不挡界面刷新
 
             // 段终值先刷到卡片上：并行时另一段的快照也在往同一张卡片走，抢在这一刻刷才看得见这一段的结论
             OnUi(FlushPending);
@@ -836,6 +850,7 @@ namespace TORNPISolution.ViewModels
             _roundWatch?.Stop();
             _roundCts?.Dispose();
             _roundCts = null;
+            _roundBarcodes = null;
 
             foreach (var card in Channels) card.IsBusy = false;
             IsRunning = false;
@@ -945,6 +960,7 @@ namespace TORNPISolution.ViewModels
             try
             {
                 _configService.Save(_config);
+                OnPropertyChanged(nameof(UseGoogolReset));
                 ValidateConfig();
                 if (!quiet) StatusText = $"烧录配置已保存（{_config.Channels.Count} 路），下一轮就按这份跑";
                 return true;
@@ -985,13 +1001,13 @@ namespace TORNPISolution.ViewModels
                 SelectedCard = picked;
             }
 
-            if (e.PropertyName is nameof(FlashChannelCardViewModel.WizProPortName)
-                or nameof(FlashChannelCardViewModel.FreqchipPortName)
-                or nameof(FlashChannelCardViewModel.Enabled))
+            if (e.PropertyName is nameof(FlashChannelCardViewModel.Selected)
+                or nameof(FlashChannelCardViewModel.WizProPortName)
+                or nameof(FlashChannelCardViewModel.FreqchipPortName))
                 ValidateConfig();
         }
 
-        /// <summary>重算配置问题清单并刷到界面上（按整批范围查，因为界面提示要说的是“现在这份配置能不能开整批”）</summary>
+        /// <summary>重算配置问题清单并刷到界面上（只查本轮勾选的路，未参与的不阻塞开烧）</summary>
         private void ValidateConfig()
         {
             var issues = BuildIssues(null);
@@ -1004,13 +1020,13 @@ namespace TORNPISolution.ViewModels
         /// 开烧前的问题清单：只列"放过去必然整批失败且看不出真因"的那几类。
         /// 工具/固件路径与芯片-波特率搭配由驱动自己的校验函数说，口径与编排那边完全一致，不在界面上另写一套。
         /// </summary>
-        /// <param name="targets">只看这几路（卡片右键单独开烧时传那一路）；为空表示查整批要用的那些已启用的路</param>
+        /// <param name="targets">只看这几路（明细里单路开烧时传那一路）；为空表示查本轮勾选的路</param>
         private List<string> BuildIssues(IReadOnlyList<int>? targets)
         {
             var issues = new List<string>();
             var livePorts = SerialPort.GetPortNames();
             var rows = Channels
-                .Where(c => targets == null ? c.Enabled : targets.Contains(c.Channel))
+                .Where(c => targets == null ? c.Selected : targets.Contains(c.Channel))
                 .ToList();
             var phases = SelectedJob.ToPhases();
             var needWiz = phases.Contains(FlashAction.WizProFlash);
@@ -1021,6 +1037,24 @@ namespace TORNPISolution.ViewModels
                 .Select(c => (c.Channel, c.Title, Port: c.WizProPortName)), livePorts);
             CheckPortGroup(issues, "主控烧录串口", needFreq, rows
                 .Select(c => (c.Channel, c.Title, Port: c.FreqchipPortName)), livePorts);
+
+            if (needWiz && needFreq && Config.EnablePhaseOverlap)
+            {
+                var overlappedPorts = rows
+                    .SelectMany(c => new[]
+                    {
+                        (c.Channel, Title: $"{c.Title} 烧 Flash", Port: c.WizProPortName?.Trim() ?? string.Empty, Action: FlashAction.WizProFlash),
+                        (c.Channel, Title: $"{c.Title} 烧富芮坤", Port: c.FreqchipPortName?.Trim() ?? string.Empty, Action: FlashAction.FreqchipMcu),
+                    })
+                    .Where(r => r.Port.Length > 0)
+                    .GroupBy(r => r.Port, StringComparer.OrdinalIgnoreCase)
+                    .Where(g => g.Count() > 1
+                        && g.Any(r => r.Action == FlashAction.WizProFlash)
+                        && g.Any(r => r.Action == FlashAction.FreqchipMcu));
+
+                foreach (var group in overlappedPorts)
+                    issues.Add($"串口 {group.Key} 被 {string.Join("、", group.Select(g => g.Title))} 同时占用，两段时间切换不能共用同一个 COM");
+            }
 
             // 本轮要跑的几个阶段都查：All 两段都要用，只查第一段会让第二段在卡片上报同一句路径错
             if (needFreq)
@@ -1101,20 +1135,6 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        private void OpenRecordFolder()
-        {
-            try
-            {
-                Directory.CreateDirectory(_records.StorageDirectory);
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_records.StorageDirectory}\"") { UseShellExecute = true });
-            }
-            catch (Exception ex)
-            {
-                _log.Warn($"打开记录文件夹失败：{ex.Message}");
-                StatusText = $"打不开记录文件夹：{_records.StorageDirectory}";
-            }
-        }
-
         // ==================== 烧录器探测 ====================
 
         /// <summary>
@@ -1128,6 +1148,7 @@ namespace TORNPISolution.ViewModels
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             try
             {
+                RefreshPorts();
                 var ports = AvailablePorts;
                 if (ports.Count == 0)
                 {

@@ -11,7 +11,7 @@ namespace TORNPISolution.Interface
         /// <summary>
         /// 跑一轮烧录，返回本轮每条路的最终状态；SPI Flash 的工程数据由厂商上位机下载进烧录器，本程序按烧录设置决定每路要不要先复位自检再启动烧写，主控是纯每路独立、各起一个命令行进程。
         /// <param name="action">本轮烧哪一颗</param>
-        /// <param name="channels">要烧的通道号；为空表示配置里全部已启用的通道</param>
+        /// <param name="channels">要烧的通道号；为空表示配置清单里的全部通道</param>
         /// <param name="onChannelUpdate">任一路状态变化时的回调，在采集线程上直接调用（界面自己回 UI 线程）</param>
         /// </summary>
         Task<IReadOnlyList<ChannelFlashReport>> RunRoundAsync(
@@ -33,7 +33,7 @@ namespace TORNPISolution.Interface
     /// <summary>烧录记录服务</summary>
     public interface IFlashRecordService
     {
-        /// <summary>记录所在目录（界面留一个打开文件夹的入口）</summary>
+        /// <summary>烧录记录所在目录</summary>
         string StorageDirectory { get; }
 
         /// <summary>

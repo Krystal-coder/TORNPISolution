@@ -64,7 +64,7 @@ namespace TORNPISolution.Service.Devices
                 throw new ArgumentException($"通道 {channel} 没有配烧录器串口（烧录配置里这一路的 WizProPortName 是空的）", nameof(portName));
 
             Channel = channel;
-            PortName = portName;
+            PortName = portName.Trim();
             _tag = $"烧录通道{channel}";
             _log = log ?? new LogService($"{nameof(WizProProgrammer)}:CH{channel}");
         }
@@ -372,7 +372,7 @@ namespace TORNPISolution.Service.Devices
             StateWrite => (FlashStage.Programming, "写主 Flash 数据区"),
             StateWriteAux => (FlashStage.Programming, "写 EEP 或用户数据区"),
             StateVerify => (FlashStage.Verifying, "校验主数据区"),
-            _ => (FlashStage.Programming, $"烧录进行中（状态码 0x{state1:X2}，文档未列，按进行中处理）"),
+            _ => (FlashStage.Programming, $"烧录进行中（状态码 0x{state1:X2}）"),
         };
 
         /// <summary>擦除/写入/校验这几步的数据是「当前页(2B) + 总页数(2B)」，可折成百分比；该数只用于界面显示、不参与任何判定，字节序厂商没写就按低位在前解，解错也不会把好的判成坏。</summary>

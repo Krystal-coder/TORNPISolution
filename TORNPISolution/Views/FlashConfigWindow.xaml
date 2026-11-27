@@ -240,17 +240,13 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="72"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="86"/>
-                                        <ColumnDefinition Width="86"/>
                                         <ColumnDefinition Width="210"/>
                                         <ColumnDefinition Width="210"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="通道" Style="{StaticResource Style.GridHead}"/>
                                     <TextBlock Grid.Column="1" Text="位号" Style="{StaticResource Style.GridHead}"/>
-                                    <TextBlock Grid.Column="2" Text="参与整批" Style="{StaticResource Style.GridHead}" Margin="0,0,6,0"/>
-                                    <TextBlock Grid.Column="3" Text="本轮烧录" Style="{StaticResource Style.GridHead}" Margin="0,0,6,0"/>
-                                    <TextBlock Grid.Column="4" Text="烧录器串口（SPI Flash）" Style="{StaticResource Style.GridHead}" Margin="0,0,10,0"/>
-                                    <TextBlock Grid.Column="5" Text="主控串口（富芮坤）" Style="{StaticResource Style.GridHead}" Margin="0,0,10,0"/>
+                                    <TextBlock Grid.Column="2" Text="烧录器串口（SPI Flash）" Style="{StaticResource Style.GridHead}" Margin="0,0,10,0"/>
+                                    <TextBlock Grid.Column="3" Text="主控串口（富芮坤）" Style="{StaticResource Style.GridHead}" Margin="0,0,10,0"/>
                                 </Grid>
                             </Border>
 
@@ -264,8 +260,6 @@
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="72"/>
                                                         <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="86"/>
-                                                        <ColumnDefinition Width="86"/>
                                                         <ColumnDefinition Width="210"/>
                                                         <ColumnDefinition Width="210"/>
                                                     </Grid.ColumnDefinitions>
@@ -276,16 +270,10 @@
                                                              Margin="0,0,10,0"
                                                              Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
                                                              ToolTip="日志、卡片与记录文件里显示的名字，按现场贴的标签填（如 PCB03）"/>
-                                                    <CheckBox Grid.Column="2" IsChecked="{Binding Enabled, Mode=TwoWay}"
-                                                              VerticalAlignment="Center" HorizontalAlignment="Center"
-                                                              ToolTip="关掉的路整批时直接跳过（用于暂时没接好的道）；这里关掉不影响在烧录页右键单独开始它"/>
-                                                    <CheckBox Grid.Column="3" IsChecked="{Binding Selected, Mode=TwoWay}"
-                                                              VerticalAlignment="Center" HorizontalAlignment="Center"
-                                                              ToolTip="本轮要不要烧这一路：整批只跑勾着的。与左边「参与整批」是两件事——那个是这条道接没接，这个是本轮跑不跑"/>
-                                                    <ComboBox Grid.Column="4" Style="{StaticResource Style.GridPort}" Margin="0,0,10,0"
+                                                    <ComboBox Grid.Column="2" Style="{StaticResource Style.GridPort}" Margin="0,0,10,0"
                                                               ItemsSource="{Binding DataContext.AvailablePorts, RelativeSource={RelativeSource AncestorType=Window}}"
                                                               Text="{Binding WizProPortName, UpdateSourceTrigger=PropertyChanged}"/>
-                                                    <ComboBox Grid.Column="5" Style="{StaticResource Style.GridPort}" Margin="0,0,10,0"
+                                                    <ComboBox Grid.Column="3" Style="{StaticResource Style.GridPort}" Margin="0,0,10,0"
                                                               ItemsSource="{Binding DataContext.AvailablePorts, RelativeSource={RelativeSource AncestorType=Window}}"
                                                               Text="{Binding FreqchipPortName, UpdateSourceTrigger=PropertyChanged}"/>
                                                 </Grid>
@@ -298,7 +286,7 @@
                     </Border>
 
                     <StackPanel Grid.Row="1" Margin="2,10,2,0">
-                        <!-- 串口重复占用、配了已经不存在的口、本轮要用却没配：改一行串口就重算一次，
+                        <!-- 串口重复占用、配了已经不存在的口、本轮勾选的路却没配：改一行串口或勾选就重算一次，
                              这一页就是填口的地方，红字得长在它旁边，而不是让人切到「串口与探测」页去看 -->
                         <Border Background="#FDECEC" BorderBrush="{StaticResource Brush.Fail}" BorderThickness="1"
                                 CornerRadius="4" Padding="12,8"
@@ -356,15 +344,15 @@
                                           IsChecked="{Binding Config.UseGoogolReset}"
                                           Content="用固高 IO 卡的 DO 自动复位（不勾就由人工按这一路的复位键）"/>
                                 <StackPanel Orientation="Horizontal" Margin="22,8,0,0">
-                                    <TextBlock Text="复位脉宽ms" Style="{StaticResource Style.CellLabel}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="复位等待ms" Style="{StaticResource Style.CellLabel}" VerticalAlignment="Center"/>
                                     <TextBox Style="{StaticResource Style.CfgBox}" Width="70" Margin="8,0,0,0"
                                              VerticalAlignment="Center"
                                              Text="{Binding Config.ResetPulseMs, Converter={StaticResource Num}}"/>
                                     <TextBlock Style="{StaticResource Style.SubText}" VerticalAlignment="Center" Margin="8,0,0,0"
-                                               Text="高电平保持多久再拉低；工装点位：D000~D007 对应 RST1~RST8"/>
+                                               Text="拉低后等待多少毫秒再继续握手，DO 保持低；下一轮开轮前恢复高。工装点位：D000~D007 对应 RST1~RST8"/>
                                 </StackPanel>
                                 <TextBlock Style="{StaticResource Style.HintWrap}" Margin="22,6,0,0"
-                                           Text="芯片只在一上电那一刻用内部 boot 找烧录工具，所以顺序是先起工具（它回 Ready）再复位。勾上后每路在自己的工具报 Ready 时拉一下对应的 DO；开轮前会先初始化固高卡，初始化不成会提示并退回人工按复位。DO 写失败不做特殊处理，那一路会照原样报握手超时。烧录页顶上也有同一个开关，调试时随手切。"/>
+                                           Text="芯片只在一上电那一刻用内部 boot 找烧录工具，所以顺序是先起工具（它回 Ready）再复位。勾上后开轮前先把 D000~D007 置为正常高电平，每路在自己的工具报 Ready 时拉低对应 DO 并保持低电平，下一轮再恢复高；开轮前会先初始化固高卡，初始化或 DO 写失败会提示并退回人工按复位。烧录页顶上也有同一个开关，调试时随手切。"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>

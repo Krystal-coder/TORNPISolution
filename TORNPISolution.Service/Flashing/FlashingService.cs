@@ -28,11 +28,12 @@ namespace TORNPISolution.Service.Flashing
             _log = log ?? new LogService(nameof(FlashingService));
         }
 
-        /// <summary>没勾自动复位就什么都不做（人工按复位是原来的路子，不需要初始化任何东西）。</summary>
+        /// <summary>烧主控段前初始化"自动复位"要用的固高 IO 卡：没勾自动复位直接返回 null（人工按复位，什么都不用做）。</summary>
         public async Task<string?> PrepareMcuResetAsync(CancellationToken ct = default)
         {
             var config = _configService.Load();
-            return config.UseGoogolReset ? await _resetter.PrepareAsync(ct).ConfigureAwait(false) : null;
+            if (!config.UseGoogolReset) return null;
+            return await _resetter.PrepareAsync(ct).ConfigureAwait(false);
         }
 
         /// <summary>停这一路：它在几个段里各挂一把闸就都拉掉（并行时右键停通道 3，不能只停到其中一段）。</summary>
@@ -119,7 +120,7 @@ namespace TORNPISolution.Service.Flashing
 
         // ==================== 本轮范围与预检 ====================
 
-        /// <summary>按通道号取这一路的参数：清单顺序就是通道号（第一行是通道 1），没点名通道就取全部已启用的行；点名了但清单里没有的编号只记日志、不静默丢掉（界面点的通道号与清单行号对不上时，静默跳过会让人以为软件漏烧）。</summary>
+        /// <summary>按通道号取这一路的参数：清单顺序就是通道号（第一行是通道 1），没点名通道就取清单里的全部行；点名了但清单里没有的编号只记日志、不静默丢掉（界面点的通道号与清单行号对不上时，静默跳过会让人以为软件漏烧）。</summary>
         private List<ChannelWork> PlanChannels(FlashingConfig config, FlashAction action, IReadOnlyList<int>? channels)
         {
             var wanted = channels is { Count: > 0 } ? channels.ToHashSet() : null;
@@ -134,14 +135,12 @@ namespace TORNPISolution.Service.Flashing
                 {
                     if (!wanted.Remove(channel)) continue;
                 }
-                else if (!settings.Enabled)
-                {
-                    continue;
-                }
 
                 var work = new ChannelWork(channel, settings.Name, settings, action);
                 // 本轮这一路实际用哪个口，建工作项时就定下来：预检不通过的路也要能在记录里查到当时配的是哪个口
-                work.State.Port = action == FlashAction.WizProFlash ? settings.WizProPortName : settings.FreqchipPortName;
+                work.State.Port = (action == FlashAction.WizProFlash
+                    ? settings.WizProPortName
+                    : settings.FreqchipPortName)?.Trim() ?? string.Empty;
                 works.Add(work);
             }
 
@@ -216,7 +215,7 @@ namespace TORNPISolution.Service.Flashing
         private async Task<FlashResult> ProgramWizAsync(
             ChannelWork work, WizProFlashSettings settings, Action<ChannelFlashReport>? notify, CancellationToken ct)
         {
-            var port = work.Settings.WizProPortName;
+            var port = work.Settings.WizProPortName?.Trim() ?? string.Empty;
             using IWizProProgrammer programmer = new WizProProgrammer(work.Channel, port, settings, _log);
 
             await programmer.OpenAsync(ct).ConfigureAwait(false);
@@ -244,28 +243,33 @@ namespace TORNPISolution.Service.Flashing
             }
             else
             {
-                work.State.Trace.Add($"[{Now()}] 已跳过烧录器自检（烧录设置里没勾「启动烧写前复位自检」）");
+                work.State.Trace.Add($"[{Now()}] 已跳过烧录器自检");
             }
 
             return await programmer.ProgramAsync(ProgressFor(work, notify), ct).ConfigureAwait(false);
         }
 
         /// <summary>主控段一路：起命令行工具烧这一路。</summary>
-        /// <param name="onWaitingReset">工具报 Ready、需要芯片复位那一刻要做的动作（勾了固高自动复位就是打 DO 脉冲）；为空表示等人工按复位</param>
+        /// <param name="onWaitingReset">工具报 Ready、需要芯片复位那一刻要做的动作（勾了固高自动复位就是把目标 DO 拉低并保持）；为空表示等人工按复位</param>
         private async Task<FlashResult> ProgramFreqchipAsync(
             ChannelWork work, FreqchipFlashSettings settings, Func<string?>? onWaitingReset,
             Action<ChannelFlashReport>? notify, CancellationToken ct)
         {
-            var port = work.Settings.FreqchipPortName;
+            var port = work.Settings.FreqchipPortName?.Trim() ?? string.Empty;
             using IFreqchipFlasher flasher = new FreqchipFlasher(work.Channel, port, settings, _log);
 
             Mark(work, FlashStage.WaitingReset, "启动烧录工具", notify);
-            return await flasher.FlashAsync(ProgressFor(work, notify), onWaitingReset, ct).ConfigureAwait(false);
+            return await flasher.FlashAsync(ProgressFor(work, notify), onWaitingReset, ct,
+                line =>
+                {
+                    work.State.RawOutput.Add(line);
+                    Push(work, notify);
+                }).ConfigureAwait(false);
         }
 
         /// <summary>
         /// 这一路的自动复位动作：没勾固高或卡没开成返回 null，工具那边就等人工按复位键。
-        /// 包一层的目的是把复位这一下记进明细——现场只看结果分不清这一路是程序打的脉冲还是人按的，出握手超时时无从下手。
+        /// 包一层的目的是把复位这一下记进明细——现场只看结果分不清这一路是程序拉的 DO 还是人按的，出握手超时时无从下手。
         /// </summary>
         private Func<string?>? ResetActionFor(ChannelWork work, FlashingConfig config)
         {
@@ -276,9 +280,9 @@ namespace TORNPISolution.Service.Flashing
             {
                 var problem = pulse();
                 work.State.Trace.Add(problem == null
-                    ? $"[{Now()}] 固高 IO 卡已对这一路打复位脉冲"
+                    ? $"[{Now()}] 固高 IO 卡已把这一路 DO 拉低并保持"
                     : $"[{Now()}] 固高复位没成：{problem}，这一路退回人工按复位键");
-                _log.Info($"{work.Name} 主控自动复位：{(problem ?? "DO 脉冲已打出")}");
+                _log.Info($"{work.Name} 主控自动复位：{(problem ?? "DO 已拉低并保持")}");
                 return problem;
             };
         }
@@ -337,12 +341,13 @@ namespace TORNPISolution.Service.Flashing
             public string Port { get; set; } = string.Empty;
             public FlashResult? Result { get; set; }
             public List<string> Trace { get; } = new();
+            public List<string> RawOutput { get; } = new();
             public Stopwatch? Timer { get; set; }
 
             public TimeSpan Elapsed => Timer?.Elapsed ?? TimeSpan.Zero;
 
             public ChannelFlashReport ToReport(int channel, string name, FlashAction action) => new(
-                channel, name, Port, action, Stage, Percent, Detail, Result, Trace.ToArray(), Elapsed);
+                channel, name, Port, action, Stage, Percent, Detail, Result, Trace.ToArray(), Elapsed, RawOutput.ToArray());
         }
 
         private sealed class ChannelWork(int channel, string name, FlashChannelSettings settings, FlashAction action)

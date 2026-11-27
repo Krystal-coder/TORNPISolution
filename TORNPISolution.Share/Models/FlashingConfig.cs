@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace TORNPISolution.Share.Models
 {
     /// <summary>
@@ -24,12 +26,12 @@ namespace TORNPISolution.Share.Models
         public int PhaseOverlapSeconds { get; set; } = 5;
 
         /// <summary>
-        /// 主控复位走哪条路：勾上=每路的烧录工具报 Ready 时，由固高 IO 卡对这一路的 DO 打一发高脉冲（工装 D000~D007 接 RST1~RST8）；
+        /// 主控复位走哪条路：勾上=每路的烧录工具报 Ready 时，由固高 IO 卡把这一路的 DO 拉低并保持低电平（工装 D000~D007 接 RST1~RST8），下一轮开轮前再置高；
         /// 不勾=人工按这一路的复位键。固高卡初始化不成会自动退回人工，不会因为它坏了就烧不了。
         /// </summary>
         public bool UseGoogolReset { get; set; } = false;
 
-        /// <summary>自动复位的高电平脉宽（毫秒）：只要够芯片认出一跳沿就行，拉太长会把复位一直按着</summary>
+        /// <summary>自动复位拉低后的等待时间（毫秒）：DO 保持低电平，只等待芯片完成复位后再继续握手</summary>
         public int ResetPulseMs { get; set; } = 100;
 
         /// <summary>SPI Flash 烧录（迈斯威志 WizPro 系列，USB 转 UART 的串口协议）</summary>
@@ -44,9 +46,6 @@ namespace TORNPISolution.Share.Models
     /// </summary>
     public class FlashChannelSettings
     {
-        /// <summary>本通道是否参与批量烧录：没接好或暂时不用的路关掉，批量时整路跳过</summary>
-        public bool Enabled { get; set; } = true;
-
         /// <summary>位号（界面与日志显示）</summary>
         public string Name { get; set; } = "通道";
 
@@ -56,7 +55,8 @@ namespace TORNPISolution.Share.Models
         /// <summary>本通道主控 MCU 烧录用的串口号（以太网转 TTL 虚拟出的 COM，工具命令行的 -p 参数就带它）；这类虚拟口无自证手段只能人工配准，启动时校验有无重复或已消失的口。</summary>
         public string FreqchipPortName { get; set; } = string.Empty;
 
-        /// <summary>本轮扫入的产品条码（启用条码校验时，空值不允许开始烧录；扫码枪回车录入）</summary>
+        /// <summary>本轮扫入的产品条码（仅运行态，不落盘；启用条码校验时，空值不允许开始烧录，扫码枪回车录入）</summary>
+        [JsonIgnore]
         public string Barcode { get; set; } = string.Empty;
     }
 
