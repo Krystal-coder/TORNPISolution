@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:viewModels="clr-namespace:TORNPISolution.ViewModels"
+        xmlns:views="clr-namespace:TORNPISolution.Views"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         mc:Ignorable="d"
         Title="单板配置" Width="1160" Height="660" MinWidth="1000" MinHeight="520"
@@ -58,6 +59,7 @@
             </Border>
         </DataTemplate>
 
+        <views:ReaderChannelConverter x:Key="ReaderChannelConverter"/>
         <!-- 一台读码器一行：相机侧那两个口和两段文本都得对得上，列比网口仪器多 -->
         <DataTemplate x:Key="Template.ReaderRow">
             <Border BorderBrush="{StaticResource Brush.Panel.Border}" BorderThickness="0,0,0,1">
@@ -70,7 +72,8 @@
                         <ColumnDefinition Width="54"/>
                         <ColumnDefinition Width="62"/>
                         <ColumnDefinition Width="62"/>
-                        <ColumnDefinition Width="62"/>
+                        <ColumnDefinition Width="58"/>
+                        <ColumnDefinition Width="88"/>
                     </Grid.ColumnDefinitions>
                     <CheckBox HorizontalAlignment="Center" VerticalAlignment="Center"
                               IsChecked="{Binding Enabled}"/>
@@ -88,6 +91,10 @@
                              Text="{Binding InteractionRequestText, UpdateSourceTrigger=PropertyChanged}"/>
                     <TextBox Grid.Column="7" VerticalContentAlignment="Center"
                              Text="{Binding InteractionReplyText, UpdateSourceTrigger=PropertyChanged}"/>
+                    <CheckBox Grid.Column="8" HorizontalAlignment="Center" VerticalAlignment="Center"
+                              IsChecked="{Binding TriggerAppendNewLine}"/>
+                    <TextBlock Grid.Column="9" VerticalAlignment="Center" FontSize="11"
+                               Text="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter}, Converter={StaticResource ReaderChannelConverter}}"/>
                 </Grid>
             </Border>
         </DataTemplate>
@@ -290,7 +297,8 @@
                                         <ColumnDefinition Width="54"/>
                                         <ColumnDefinition Width="62"/>
                                         <ColumnDefinition Width="62"/>
-                                        <ColumnDefinition Width="62"/>
+                                        <ColumnDefinition Width="58"/>
+                                        <ColumnDefinition Width="88"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="启用" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
                                     <TextBlock Grid.Column="1" Text="位号" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
@@ -300,14 +308,16 @@
                                     <TextBlock Grid.Column="5" Text="触发文本" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
                                     <TextBlock Grid.Column="6" Text="交互请求" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
                                     <TextBlock Grid.Column="7" Text="交互回复" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
+                                    <TextBlock Grid.Column="8" Text="补换行" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
+                                    <TextBlock Grid.Column="9" Text="烧录通道" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
                                 </Grid>
-                                <ItemsControl ItemsSource="{Binding Config.BarcodeReaders}"
+                                <ItemsControl ItemsSource="{Binding Config.BarcodeReaders}" AlternationCount="4"
                                               ItemTemplate="{StaticResource Template.ReaderRow}"/>
                                 <TextBlock Margin="12,8,12,0" Style="{StaticResource Style.HintWrap}"
-                                           Text="两个端口与两段文本要和相机侧的「TCP 服务器端协议」一致（默认结果口 2002、触发口 2001、文本 start）。"/>
+                                           Text="两个端口与两段文本要和相机侧的「TCP 服务器端协议」一致（默认结果口 2002、触发口 2001、文本 start）。烧录按清单顺序固定映射：第1～4台分别对应通道1-2、3-4、5-6、7-8；禁用某台不会让后续通道前移。"/>
                                 <Expander Margin="12,2,12,6" Header="更多说明" FontSize="11">
                                     <TextBlock Style="{StaticResource Style.HintWrap}" Margin="0,4,0,0"
-                                               Text="相机侧读码格式按 &lt;回车&gt;&lt;换行&gt;&lt;条码内容&gt;; 推送，一次触发推来几条就读几条。&#10;一台相机一次触发要收几条由 SlotsPerReader 决定（默认 2，只解一个码就改成 1），收不齐会重新触发补扫两轮。&#10;交互两列对应相机侧的「TCP 服务器交互请求/回复文本」（默认 hello / world）；相机没启用交互就把请求列留空。&#10;触发文本默认不补回车换行，要补在配置文件里把 TriggerAppendNewLine 改成 true。&#10;清单顺序就是测试项顺序，只数已启用的行。"/>
+                                               Text="相机侧读码格式按 &lt;回车&gt;&lt;换行&gt;&lt;条码内容&gt;; 推送，一次触发推来几条就读几条。&#10;一台相机一次触发要收几条由 SlotsPerReader 决定（默认 2，只解一个码就改成 1），收不齐会重新触发补扫两轮；该参数用于单板测试，烧录固定每台读取两个码。&#10;交互两列对应相机侧的「TCP 服务器交互请求/回复文本」（默认 hello / world）；相机没启用交互就把请求列留空。&#10;触发文本默认补回车换行，相机改成严格比较时取消「补换行」。&#10;烧录固定每台读取两个码并按左右顺序回填；单板测试的清单顺序仍只数已启用的行。"/>
                                 </Expander>
                             </StackPanel>
                         </Border>

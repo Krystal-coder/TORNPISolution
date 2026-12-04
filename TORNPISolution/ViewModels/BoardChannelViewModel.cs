@@ -67,7 +67,7 @@ namespace TORNPISolution.ViewModels
 
             LoadConfig();
 
-            RunAllCommand = new RelayCommand(RunAll, () => !IsRunning && !TestRunState.IsRunning && !FlashRunState.IsRunning);
+            RunAllCommand = new RelayCommand(RunAll, () => !IsRunning && !TestRunState.IsRunning && !FlashRunState.IsRunning && !FlashRunState.IsScanning);
             StopAllCommand = new RelayCommand(StopRun, () => IsRunning);
             ResetResultsCommand = new RelayCommand(ResetResults, () => !IsRunning);
             CopyTraceCommand = new RelayCommand(CopyTraceToClipboard, () => SelectedCard != null);
@@ -157,6 +157,11 @@ namespace TORNPISolution.ViewModels
             if (IsRunning)
             {
                 StatusText = "本轮还在跑，等它跑完再改配置（本轮跑哪几项以开跑那一刻的勾选为准）";
+                return false;
+            }
+            if (FlashRunState.IsScanning)
+            {
+                StatusText = "烧录正在扫码，等扫码完成后再修改配置";
                 return false;
             }
 
@@ -435,9 +440,11 @@ namespace TORNPISolution.ViewModels
                     StatusText = "整机测试方案正在跑，这一页不开新一轮（两边都在抢同一批仪器）";
                     return;
                 }
-                if (FlashRunState.IsRunning)
+                if (FlashRunState.IsRunning || FlashRunState.IsScanning)
                 {
-                    StatusText = "烧录轮正在跑，这一页不开新一轮（板子在烧录器上，测试结果不作数）";
+                    StatusText = FlashRunState.IsScanning
+                        ? "烧录正在扫码，等扫码完成后再开测试（读码器不能同时被两边使用）"
+                        : "烧录轮正在跑，这一页不开新一轮（板子在烧录器上，测试结果不作数）";
                     return;
                 }
 

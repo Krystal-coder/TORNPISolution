@@ -759,10 +759,10 @@ namespace TORNPISolution.ViewModels
                     return;
                 }
 
-                // 烧录轮跑着时不开测试方案：两边都是现场人手一直在盯着的活，叠着跑只会两边都看不清结果
-                if (FlashRunState.IsRunning)
+                // 烧录轮跑着或扫码占着读码器时不开测试方案：叠着跑只会两边都看不清结果
+                if (FlashRunState.IsRunning || FlashRunState.IsScanning)
                 {
-                    _log.Warn("烧录轮正在跑，忽略启动测试方案的请求");
+                    _log.Warn("烧录轮或扫码正在运行，忽略启动测试方案的请求");
                     return;
                 }
 

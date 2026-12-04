@@ -36,7 +36,9 @@ namespace TORNPISolution.ViewModels
 
         private readonly IFlashingConfigService _configService;
         private readonly IFlashingService _flashing;
+        private readonly IFlashingBarcodeService _barcodeScanner;
         private readonly IFlashRecordService _records;
+        private readonly IWizProProjectDataDownloader _projectDataDownloader = new WizProProjectDataDownloader();
         private readonly ILogService _log = new LogService(nameof(FlashingViewModel));
 
         private readonly DispatcherTimer _flushTimer;
@@ -60,6 +62,9 @@ namespace TORNPISolution.ViewModels
         private FlashJob _job = FlashJob.All;
         private bool _isRunning;
         private bool _isDetecting;
+        private bool _isDownloading;
+        private bool _isScanning;
+        private string _scanText = string.Empty;
         private FlashChannelCardViewModel? _selectedCard;
         private string _roundId = string.Empty;
         private string _statusText = string.Empty;
@@ -72,10 +77,12 @@ namespace TORNPISolution.ViewModels
         private int _runningCount;
         private int _idleCount;
 
-        public FlashingViewModel(IFlashingConfigService configService, IFlashingService flashing, IFlashRecordService records)
+        public FlashingViewModel(IFlashingConfigService configService, IFlashingService flashing,
+            IFlashRecordService records, IFlashingBarcodeService barcodeScanner)
         {
             _configService = configService;
             _flashing = flashing;
+            _barcodeScanner = barcodeScanner;
             _records = records;
 
             _flushTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -86,7 +93,9 @@ namespace TORNPISolution.ViewModels
 
             LoadConfig();
 
-            StartRoundCommand = new RelayCommand(StartRound, () => !IsRunning && !IsDetecting && !TestRunState.IsRunning);
+            StartRoundCommand = new RelayCommand(
+                async () => await StartRoundAsync(null),
+                () => !IsRunning && !IsScanning && !IsDetecting && !TestRunState.IsRunning && !FlashRunState.IsScanning);
             StopRoundCommand = new RelayCommand(StopRound, () => IsRunning);
             ResetResultsCommand = new RelayCommand(ResetResults, () => !IsRunning);
             SaveConfigCommand = new RelayCommand(SaveConfig, () => !IsRunning);
@@ -95,11 +104,16 @@ namespace TORNPISolution.ViewModels
             CheckAllChannelsCommand = new RelayCommand(() => SetAllSelected(true), () => !IsRunning);
             UncheckAllChannelsCommand = new RelayCommand(() => SetAllSelected(false), () => !IsRunning);
             StartSelectedChannelCommand = new RelayCommand<FlashChannelCardViewModel?>(
-                StartChannel, card => !IsRunning && !IsDetecting && !TestRunState.IsRunning && card != null);
+                async card => await StartChannelAsync(card),
+                card => !IsRunning && !IsScanning && !IsDetecting && !TestRunState.IsRunning && !FlashRunState.IsScanning && card != null);
             CopyTraceCommand = new RelayCommand(CopyTraceToClipboard, () => SelectedCard != null);
             SelectFlashCommand = new RelayCommand(() => SelectedJob = FlashJob.WizProFlash, () => !IsRunning);
             SelectFreqchipCommand = new RelayCommand(() => SelectedJob = FlashJob.FreqchipMcu, () => !IsRunning);
             SelectAllCommand = new RelayCommand(() => SelectedJob = FlashJob.All, () => !IsRunning);
+            DownloadProjectDataCommand = new RelayCommand(
+                async () => await DownloadProjectDataAsync(),
+                () => !IsRunning && !IsScanning && !IsDetecting && !IsDownloading
+                      && !TestRunState.IsRunning && !FlashRunState.IsScanning);
         }
 
         // ==================== 配置与通道清单 ====================
@@ -117,6 +131,7 @@ namespace TORNPISolution.ViewModels
                 _config.RequireBarcode = value;
                 OnPropertyChanged();
                 ApplyBarcodeVisibility();
+                RequeryCommands();
             }
         }
 
@@ -132,8 +147,8 @@ namespace TORNPISolution.ViewModels
                 OnPropertyChanged();
                 if (!saved) return;      // 没写进盘就别报"已改用"，失败原因 SaveConfigCore 已经写在状态栏上
                 StatusText = value
-                    ? "主控复位改用固高 IO 卡自动打脉冲（下一轮起生效）"
-                    : "主控复位改回人工按复位键（下一轮起生效）";
+                    ? "固高复位已开启"
+                    : "固高复位已关闭";
             }
         }
 
@@ -144,24 +159,77 @@ namespace TORNPISolution.ViewModels
                 card.BarcodeVisible = _config.RequireBarcode;
         }
 
-        /// <summary>条码提交（扫码枪回车）：写到当前选中的通道卡片；没选中通道就提示先点一张卡片</summary>
-        public void SubmitScan(string text)
+        public bool IsScanning
         {
-            if (!_config.RequireBarcode) return;
-
-            text = (text ?? string.Empty).Trim();
-            if (text.Length == 0) return;
-
-            var card = SelectedCard;
-            if (card == null)
+            get => _isScanning;
+            private set
             {
-                StatusText = "先点一下要绑定的通道卡片，再扫码（条码会写到当前选中的那一张）";
-                return;
+                if (!SetProperty(ref _isScanning, value)) return;
+                OnPropertyChanged(nameof(IsIdle));
+                OnPropertyChanged(nameof(ScanText));
+                OnPropertyChanged(nameof(HasScanText));
+                foreach (var card in Channels) card.IsBusy = value;
+                FlashRunState.SetScanning(value);
+                RequeryCommands();
             }
+        }
 
-            card.Barcode = text;
-            _log.Info($"{card.Title} 条码：{text}");
-            StatusText = $"{card.Title} 已绑定条码 {text}";
+        public string ScanText
+        {
+            get => _scanText;
+            private set => SetProperty(ref _scanText, value);
+        }
+
+        public bool HasScanText => !string.IsNullOrWhiteSpace(ScanText);
+
+        private async Task<bool> ScanChannelsAsync(IReadOnlyList<int> channels)
+        {
+            if (IsRunning || IsScanning || TestRunState.IsRunning || FlashRunState.IsScanning) return false;
+
+            IsScanning = true;
+            foreach (var channel in channels)
+                if (_cardsByChannel.TryGetValue(channel, out var card))
+                    card.Barcode = string.Empty;
+
+            ScanText = $"扫码中：{string.Join("、", channels.Select(channel => $"通道{channel}"))}";
+            StatusText = ScanText;
+            try
+            {
+                var results = await _barcodeScanner.ScanAsync(channels);
+                foreach (var result in results)
+                {
+                    if (!_cardsByChannel.TryGetValue(result.Channel, out var card)) continue;
+                    card.Barcode = result.Barcode?.Trim() ?? string.Empty;
+                    if (result.Error == null)
+                        _log.Info($"{card.Title} 条码：{card.Barcode}（{result.ReaderName}）");
+                    else
+                        _log.Warn($"{card.Title} 扫码失败（{result.ReaderName}）：{result.Error}");
+                }
+
+                var successfulChannels = results
+                    .Where(result => result.Error == null && !string.IsNullOrWhiteSpace(result.Barcode))
+                    .Select(result => result.Channel)
+                    .ToHashSet();
+                var succeeded = channels.Count(successfulChannels.Contains);
+                var failed = channels.Count - succeeded;
+
+                ScanText = failed == 0
+                    ? $"扫码完成：成功 {succeeded} 路"
+                    : $"扫码失败：成功 {succeeded} 路，失败 {failed} 路";
+                StatusText = ScanText;
+                return failed == 0;
+            }
+            catch (Exception ex)
+            {
+                _log.Error($"烧录扫码异常：{ex.Message}");
+                ScanText = $"扫码异常：{ex.Message}";
+                StatusText = ScanText;
+                return false;
+            }
+            finally
+            {
+                IsScanning = false;
+            }
         }
 
         /// <summary>通道卡片清单：行数就是配置里的通道行数，界面按它排</summary>
@@ -309,11 +377,11 @@ namespace TORNPISolution.ViewModels
         /// <summary>动作说明</summary>
         public string ActionHintText => SelectedJob switch
         {
-            FlashJob.WizProFlash => "只烧 SPI Flash：工程数据先用厂商上位机下载进烧录器，本程序逐路自检后并发烧写",
-            FlashJob.FreqchipMcu => "只烧富芮坤主控：芯片只在一上电那一刻找工具，卡片提示\"按复位键\"时按下这一路的复位键",
+            FlashJob.WizProFlash => "只烧 SPI Flash",
+            FlashJob.FreqchipMcu => "只烧富芮坤；提示时按复位",
             _ => _config.EnablePhaseOverlap
-                ? $"All（已开时间切换）：整批起 Flash 后隔 {_config.PhaseOverlapSeconds} 秒就起主控，两段同时在跑，卡片上下两段各走各的"
-                : "All：先整批烧 SPI Flash，落定后再整批烧富芮坤，中间不用人按复位；Flash 没烧好的那一路不再进第二阶段",
+                ? $"All：两段并行，间隔 {Math.Clamp(_config.PhaseOverlapSeconds, 1, MaxOverlapSeconds)} 秒"
+                : "All：先整批 Flash，再整批富芮坤",
         };
 
         // ==================== 轮次状态与汇总 ====================
@@ -335,7 +403,7 @@ namespace TORNPISolution.ViewModels
         }
 
         /// <summary>没在跑（配置区与通道清单的可编辑性吃它）</summary>
-        public bool IsIdle => !IsRunning;
+        public bool IsIdle => !IsRunning && !IsScanning;
 
         /// <summary>是否正在探测烧录器</summary>
         public bool IsDetecting
@@ -352,13 +420,33 @@ namespace TORNPISolution.ViewModels
         }
 
         /// <summary>探测进行中的提示文字</summary>
-        public string IsDetectingText => IsDetecting ? "探测中：逐个串口发 RDMC 读设备自报的通道号（每个口要等它回应或超时）" : string.Empty;
+        public string IsDetectingText => IsDetecting ? "探测中：逐个串口读取自报通道号" : string.Empty;
+
+        /// <summary>是否正在调用 WizProXF_PlusX.exe 下载工程数据。</summary>
+        public bool IsDownloading
+        {
+            get => _isDownloading;
+            private set
+            {
+                if (!SetProperty(ref _isDownloading, value)) return;
+
+                OnPropertyChanged(nameof(IsDownloadingText));
+                RequeryCommands();
+            }
+        }
+
+        /// <summary>工程数据下载进行中的提示文字。</summary>
+        public string IsDownloadingText => IsDownloading ? "工程数据下载中..." : string.Empty;
 
         public bool TryOpenConfig()
         {
-            if (!IsRunning && !IsDetecting) return true;
+            if (!IsRunning && !IsScanning && !IsDetecting && !FlashRunState.IsScanning) return true;
 
-            StatusText = IsRunning ? "烧录正在运行，不能打开烧录配置" : "正在探测烧录器，不能打开烧录配置";
+            StatusText = IsRunning
+                ? "烧录运行中，不能打开配置"
+                : IsScanning || FlashRunState.IsScanning
+                    ? "扫码中，不能打开配置"
+                    : "探测中，不能打开配置";
             return false;
         }
 
@@ -514,6 +602,7 @@ namespace TORNPISolution.ViewModels
         public ICommand SelectFlashCommand { get; }
         public ICommand SelectFreqchipCommand { get; }
         public ICommand SelectAllCommand { get; }
+        public ICommand DownloadProjectDataCommand { get; }
 
         /// <summary>本轮要烧的通道号：只按卡片上唯一一份「本轮执行」选择</summary>
         public List<int> TargetChannels => Channels
@@ -528,21 +617,21 @@ namespace TORNPISolution.ViewModels
 
         // ==================== 开轮与收轮 ====================
 
-        /// <summary>开一轮：先把界面配置落盘，再做一次校验，有拦着的问题直接不烧并写在提示里——现场宁可被拦住，也不要在八张卡片上看到同一句超时。</summary>
-        private void StartRound() => StartRoundCore(null);
+        /// <summary>开一轮：先自动补齐本轮条码，再校验配置并开烧。</summary>
+        private Task StartRoundAsync(IReadOnlyList<int>? only) => StartRoundCoreAsync(only);
 
-        /// <summary>明细里的「单路烧录」：只烧这一路并自动纳入本轮；与整批跑走同一条开轮代码，差别只在点名了哪几路。</summary>
-        public void StartChannel(FlashChannelCardViewModel? card)
+        /// <summary>明细里的「单路烧录」：只烧这一路并自动纳入本轮。</summary>
+        private async Task StartChannelAsync(FlashChannelCardViewModel? card)
         {
             if (card == null) return;
 
             if (IsRunning)
             {
-                StatusText = $"本轮还在跑：要停{card.Title}用右键「停止测试」，不要再开一轮（两套设备共用这些串口，同时开会互抢）";
+                StatusText = "本轮还在跑";
                 return;
             }
 
-            StartRoundCore(new[] { card.Channel });
+            await StartRoundCoreAsync(new[] { card.Channel });
         }
 
         /// <summary>卡片右键“停止测试”：只停这一路，其余路照常跑完</summary>
@@ -552,31 +641,30 @@ namespace TORNPISolution.ViewModels
 
             if (!IsRunning)
             {
-                StatusText = $"{card.Title} 现在没在跑，不用停";
+                StatusText = $"{card.Title} 未在运行";
                 return;
             }
 
             _log.Info($"===== 收到停止{card.Title}的请求（其余路不受影响） =====");
             _flashing.CancelChannel(card.Channel);
-            StatusText = $"已请求停止{card.Title}：这一路自己收尾，其余几路照常跑完";
+            StatusText = $"已请求停止{card.Title}";
         }
 
-        /// <summary>开轮真正入口：only 为 null 就是本轮勾选的路，点名就是明细里单路烧录的那一路</summary>
-        private void StartRoundCore(IReadOnlyList<int>? only)
+        /// <summary>开轮真正入口：启用条码时先扫描本轮 targets，成功后再做配置校验并开烧。</summary>
+        private async Task StartRoundCoreAsync(IReadOnlyList<int>? only)
         {
-            _log.Info($"{DateTime.Now} Start calling the FlashingViewModel.StartRoundCore() method . {Environment.NewLine}");
+            _log.Info($"{DateTime.Now} Start calling the FlashingViewModel.StartRoundCoreAsync() method . {Environment.NewLine}");
             try
             {
-                // 单路入口保留公开方法，运行期闸门必须在这里再补一道：不拦的话测试方案（整机或单板）跑着时仍能开出一轮并发烧录，两边抢同一批串口与仪器
-                if (IsRunning)
+                if (IsRunning || IsScanning || FlashRunState.IsScanning)
                 {
-                    StatusText = "本轮还在跑，不要再开一轮（两套设备共用这些串口，同时开两班会互抢）";
+                    StatusText = IsScanning || FlashRunState.IsScanning ? "扫码中，请稍候" : "本轮还在跑";
                     return;
                 }
 
                 if (TestRunState.IsRunning)
                 {
-                    StatusText = "测试正在跑（整机方案或单板轮次），先停下再开烧：两边抢同一批仪器与串口";
+                    StatusText = "测试运行中，不能开烧";
                     _log.Warn("测试方案或单板轮次正在跑，忽略启动烧录轮的请求");
                     return;
                 }
@@ -589,32 +677,13 @@ namespace TORNPISolution.ViewModels
 
                 if (targets.Count == 0)
                 {
-                    StatusText = "本轮没勾要烧的通道：勾掉的路不会报错，只会一直停在\"等待开始\"";
+                    StatusText = "未勾选通道";
                     return;
                 }
 
-                // 不保存就不开烧：编排那边每轮自己读盘，没落盘的改动不会参与这一轮
                 if (!SaveConfigCore(quiet: true)) return;
 
-                // 条码闸：启用校验时参烧的每一路都必须扫过码，缺一路就整轮不开始（不启用时这段直接跳过）
-                if (Config.RequireBarcode)
-                {
-                    var missing = targets
-                        .Select(t => _cardsByChannel.TryGetValue(t, out var card) ? card : null)
-                        .Where(card => card == null || string.IsNullOrWhiteSpace(card.Barcode))
-                        .Select(card => card?.Title ?? "未知通道")
-                        .ToList();
-                    if (missing.Count > 0)
-                    {
-                        StatusText = $"未扫码：{string.Join("、", missing)} 还没有条码，先扫码再开始烧录";
-                        _log.Warn($"烧录轮次被条码校验拦下：{string.Join("、", missing)} 未扫码");
-                        return;
-                    }
-
-                    foreach (var t in targets)
-                        if (_cardsByChannel.TryGetValue(t, out var card))
-                            _log.Info($"{card.Title} 条码：{card.Barcode}");
-                }
+                if (Config.RequireBarcode && !await ScanChannelsAsync(targets)) return;
 
                 _roundBarcodes = targets
                     .Where(t => _cardsByChannel.TryGetValue(t, out var card)
@@ -624,7 +693,7 @@ namespace TORNPISolution.ViewModels
                 var issues = BuildIssues(targets);
                 if (issues.Count > 0)
                 {
-                    StatusText = "配置还有问题，没开烧：" + issues[0];
+                    StatusText = "配置还有问题：" + issues[0];
                     _log.Warn($"烧录轮次被配置校验拦下：{string.Join("；", issues)}");
                     return;
                 }
@@ -639,9 +708,9 @@ namespace TORNPISolution.ViewModels
                 _roundDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 StatusText = SelectedJob switch
                 {
-                    FlashJob.All when _config.EnablePhaseOverlap => $"本轮 All（已开时间切换）：{targets.Count} 路并发，整批起 Flash 后隔 {Math.Clamp(_config.PhaseOverlapSeconds, 1, MaxOverlapSeconds)} 秒起主控，两段同时在跑；单路失败不牵连其余",
-                    FlashJob.All => $"本轮 All：{targets.Count} 路并发，先整批烧 Flash、后整批烧富芮坤；单路失败不牵连其余",
-                    _ => $"本轮{SelectedJob.ToDisplayText()}：{targets.Count} 路并发，单路失败不牵连其余",
+                    FlashJob.All when _config.EnablePhaseOverlap => $"本轮 All：{targets.Count} 路并发（两段并行）",
+                    FlashJob.All => $"本轮 All：{targets.Count} 路并发",
+                    _ => $"本轮{SelectedJob.ToDisplayText()}：{targets.Count} 路并发",
                 };
                 foreach (var card in Channels) card.IsBusy = true;
                 _flushTimer.Start();
@@ -651,12 +720,11 @@ namespace TORNPISolution.ViewModels
             {
                 _log.Error($"开烧录轮失败：{ex.Message}", ex);
                 StatusText = $"开烧失败：{ex.Message}";
-                // 可能只是配置校验那一步抛回来，轮根本还没开：这时收尾会把 FlashRunState 抹成 false，连带把测试那边占着的闸门一起打开
                 if (IsRunning) FinishRound();
             }
             finally
             {
-                _log.Info($"{DateTime.Now} Ended calling the FlashingViewModel.StartRoundCore() method . {Environment.NewLine}");
+                _log.Info($"{DateTime.Now} Ended calling the FlashingViewModel.StartRoundCoreAsync() method . {Environment.NewLine}");
             }
         }
 
@@ -840,7 +908,7 @@ namespace TORNPISolution.ViewModels
         {
             _log.Info("===== 收到停止烧录请求 =====");
             _roundCts?.Cancel();
-            StatusText = "已请求停止：正在跑的那几路会各自收尾，其余不再启动";
+            StatusText = "已请求停止本轮";
         }
 
         private void FinishRound()
@@ -962,7 +1030,7 @@ namespace TORNPISolution.ViewModels
                 _configService.Save(_config);
                 OnPropertyChanged(nameof(UseGoogolReset));
                 ValidateConfig();
-                if (!quiet) StatusText = $"烧录配置已保存（{_config.Channels.Count} 路），下一轮就按这份跑";
+                if (!quiet) StatusText = $"配置已保存（{_config.Channels.Count} 路）";
                 return true;
             }
             catch (Exception ex)
@@ -981,7 +1049,7 @@ namespace TORNPISolution.ViewModels
         private void ReloadConfig()
         {
             LoadConfig();
-            StatusText = "已按盘上的配置重建通道清单（界面上没保存的改动会被覆盖）";
+            StatusText = "已按盘上配置重建通道清单";
         }
 
         /// <summary>配置对话框（全局参数或通道配置）点确定时走这里：落盘、重拼校验、刷串口列表。</summary>
@@ -1053,7 +1121,7 @@ namespace TORNPISolution.ViewModels
                         && g.Any(r => r.Action == FlashAction.FreqchipMcu));
 
                 foreach (var group in overlappedPorts)
-                    issues.Add($"串口 {group.Key} 被 {string.Join("、", group.Select(g => g.Title))} 同时占用，两段时间切换不能共用同一个 COM");
+                    issues.Add($"{group.Key} 被 Flash 与主控共用");
             }
 
             // 本轮要跑的几个阶段都查：All 两段都要用，只查第一段会让第二段在卡片上报同一句路径错
@@ -1072,11 +1140,11 @@ namespace TORNPISolution.ViewModels
 
             if (needWiz && needFreq && Config.EnablePhaseOverlap &&
                 (Config.PhaseOverlapSeconds < 1 || Config.PhaseOverlapSeconds > MaxOverlapSeconds))
-                issues.Add($"时间切换的间隔填了 {Config.PhaseOverlapSeconds} 秒：合理范围是 1～{MaxOverlapSeconds} 秒，太小等于两段一起起、太大就是在白等");
+                issues.Add($"时间切换间隔需 1～{MaxOverlapSeconds} 秒");
 
             if (needFreq && Config.UseGoogolReset &&
                 (Config.ResetPulseMs < 1 || Config.ResetPulseMs > MaxResetPulseMs))
-                issues.Add($"自动复位的脉宽填了 {Config.ResetPulseMs} 毫秒：程序只按 1～{MaxResetPulseMs} 毫秒打，填到 1 秒以上就是在一直按着复位");
+                issues.Add($"复位脉宽需 1～{MaxResetPulseMs} 毫秒");
 
             return issues;
         }
@@ -1092,17 +1160,17 @@ namespace TORNPISolution.ViewModels
                 .ToList();
 
             foreach (var group in filled.GroupBy(r => r.Port, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
-                issues.Add($"{label} {group.Key} 被 {string.Join("、", group.Select(g => g.Title))} 同时占用，同一时刻只有一个程序能打开它");
+                issues.Add($"{label} {group.Key} 重复占用");
 
             foreach (var row in filled.Where(r => !livePorts.Contains(r.Port, StringComparer.OrdinalIgnoreCase)))
-                issues.Add($"{row.Title} 配的{label} {row.Port} 现在不在本机串口列表里（被拔了、或编号变了）");
+                issues.Add($"{row.Title} {label}不存在");
 
             // 这一轮用不上的那颗芯片不算问题：只烧富芮坤时没配烧录器口不影响这一轮，反过来也是
             if (!required) return;
 
             var none = rows.Where(r => string.IsNullOrWhiteSpace(r.Port)).Select(r => r.Title).ToList();
             if (none.Count > 0)
-                issues.Add($"{label}：{string.Join("、", none)} 没配（开烧时这些路会被直接判不过）");
+                issues.Add($"{label}未配：{string.Join("、", none)}");
         }
 
         // ==================== 明细与记录 ====================
@@ -1125,13 +1193,41 @@ namespace TORNPISolution.ViewModels
                 var text = string.Join(Environment.NewLine + Environment.NewLine, blocks);
                 Clipboard.SetText(text);
                 var what = wantRaw ? "报文" : "明细";
-                StatusText = $"已复制 {card.Title} 的{what}（{blocks.Count} 段），发给厂商时直接贴这份";
+                StatusText = $"已复制{card.Title}的{what}（{blocks.Count} 段）";
             }
             catch (Exception ex)
             {
                 // 剪贴板被别的程序占着时只报一句，别让它把界面带崩
                 _log.Warn($"复制明细失败：{ex.Message}");
                 StatusText = $"复制失败：{ex.Message}";
+            }
+        }
+
+        // ==================== 工程数据下载 ====================
+
+        /// <summary>手动调用厂商命令行工具，把工程数据下载进烧录器；下载完成后仍由原 APRG 流程启动芯片烧写。</summary>
+        private async Task DownloadProjectDataAsync()
+        {
+            IsDownloading = true;
+            try
+            {
+                var result = await _projectDataDownloader.DownloadAsync(Config.WizPro);
+                StatusText = result.Success
+                    ? "工程数据下载成功"
+                    : $"工程数据下载失败：{result.Message}";
+            }
+            catch (OperationCanceledException)
+            {
+                StatusText = "工程数据下载已取消";
+            }
+            catch (Exception ex)
+            {
+                _log.Error($"工程数据下载异常：{ex.Message}", ex);
+                StatusText = $"工程数据下载异常：{ex.Message}";
+            }
+            finally
+            {
+                IsDownloading = false;
             }
         }
 
@@ -1165,7 +1261,7 @@ namespace TORNPISolution.ViewModels
                 }
 
                 DetectText = lines.Count > 0 ? string.Join(Environment.NewLine, lines) : "没探到烧录器";
-                StatusText = "探测结束：念到自报通道号的口，就按它填到对应通道那一行";
+                StatusText = "探测结束：按自报通道号填写对应通道";
             }
             catch (Exception ex)
             {

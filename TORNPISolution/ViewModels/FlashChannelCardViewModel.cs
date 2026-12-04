@@ -326,7 +326,7 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>本轮扫入的产品条码（扫码枪回车录入；启用条码校验时为空不允许开烧）</summary>
+        /// <summary>本轮扫入的产品条码（由对应海康相机回填；启用条码校验时为空不允许开烧）</summary>
         public string Barcode
         {
             get => _settings.Barcode;

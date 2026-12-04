@@ -22,8 +22,8 @@ namespace TORNPISolution.Share.Models
         /// <summary>触发文本，须与相机「TCP服务器触发文本」一致（默认 start）</summary>
         public string TriggerText { get; set; } = "start";
 
-        /// <summary>下发触发文本时要不要补 \r\n：相机拿整串与「触发文本」比对，默认不补；现场确认相机把回车换行算进比较后再勾上</summary>
-        public bool TriggerAppendNewLine { get; set; }
+        /// <summary>下发触发文本时要不要补 \r\n：海康 MV-ID2023X 按截图配置需要补，默认开启；相机改成严格比较时再关闭</summary>
+        public bool TriggerAppendNewLine { get; set; } = true;
 
         /// <summary>相机「TCP服务器交互请求文本」：收到这个就得回「交互回复文本」，相机才开始抓拍；留空表示相机没启用交互，连上后不做握手</summary>
         public string InteractionRequestText { get; set; } = "hello";

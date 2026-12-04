@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Windows;
+using System.Windows.Data;
 using TORNPISolution.Service;
 using TORNPISolution.ViewModels;
 
@@ -9,6 +11,15 @@ namespace TORNPISolution.Views
     /// 通道栏直接用单板页那份活配置，仪器栏用 InstrumentConfigViewModel 从盘上读的那份；与「仪器链接配置」窗口各持一份快照不会互抹，落盘按字段合并、只回写本窗口真改过的项。
     /// 本轮跑哪几项属作业定义，在菜单「测试项」单独一扇窗；只有保存成功才算数，✕ / 关闭 / Alt+F4 这些关窗方式一律退回进来时的值。
     /// </summary>
+    public class ReaderChannelConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+            => value is int index && index >= 0 ? $"通道{index * 2 + 1}、{index * 2 + 2}" : string.Empty;
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+            => throw new NotSupportedException();
+    }
+
     public partial class BoardConfigWindow : Window
     {
         private readonly BoardChannelViewModel _board;

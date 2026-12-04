@@ -9,9 +9,6 @@
              mc:Ignorable="d"
              FontFamily="Microsoft YaHei UI"
              Focusable="True" FocusVisualStyle="{x:Null}"
-             Loaded="OnScanHostLoaded"
-             PreviewTextInput="OnScanTextInput"
-             PreviewKeyDown="OnScanKeyDown"
              d:DataContext="{d:DesignInstance Type=viewModels:FlashingViewModel}"
              d:DesignHeight="720" d:DesignWidth="1400">
 
@@ -121,7 +118,7 @@
                     <DockPanel Grid.Row="0" LastChildFill="False">
                         <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Selected, Mode=TwoWay}"
                                   IsEnabled="{Binding IsIdle}" VerticalAlignment="Center"
-                                  ToolTip="本轮执行：勾上的通道参与烧录，未勾选的通道不参与也不校验">
+                                  ToolTip="本轮执行：勾选的路参与烧录">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="本轮执行" FontSize="11" Margin="6,0,10,0"
                                            Foreground="{StaticResource Brush.Text.Sub}"/>
@@ -134,11 +131,11 @@
                     <TextBlock Grid.Row="1" Margin="0,4,0,0" Text="{Binding Name}"
                                Style="{StaticResource Style.CardField}"/>
 
-                    <!-- 条码：加在位号下面，样式与其他行文一致；扫码枪扫到页头输入框后回车，自动填到当前选中通道 -->
+                    <!-- 条码：由对应海康相机采集后回填到本通道 -->
                     <TextBlock Grid.Row="2" Margin="0,4,0,0" Style="{StaticResource Style.CardField}"
                                Text="{Binding BarcodeText}" TextTrimming="CharacterEllipsis"
                                Visibility="{Binding BarcodeVisible, Converter={StaticResource BoolToVisibility}}"
-                               ToolTip="扫码枪扫入后回车，条码会写到当前选中的通道；启用条码校验时，没有条码不允许开烧"/>
+                               ToolTip="由海康相机读取"/>
 
                     <!-- 两颗芯片各一行：All 档上下两段同时跑，合在一行里"等芯片复位"会被另一段的"写入 60%"盖掉，看不出这一路卡在哪 -->
                     <ItemsControl Grid.Row="3" ItemsSource="{Binding Rows}" Margin="0,6,0,0">
@@ -271,7 +268,7 @@
                     <RadioButton GroupName="FlashJob" IsChecked="{Binding IsAllJob}"
                                  IsEnabled="{Binding IsIdle}" VerticalContentAlignment="Center"
                                  Content="All" Margin="0,0,12,0" FontSize="13" FontWeight="Bold"
-                                 ToolTip="先整批烧 Flash，整批落定后再整批烧富芮坤"/>
+                                 ToolTip="先整批 Flash，再整批富芮坤"/>
                     <RadioButton GroupName="FlashJob" IsChecked="{Binding IsFlashJob}"
                                  IsEnabled="{Binding IsIdle}" VerticalContentAlignment="Center"
                                  Content="烧 Flash" Margin="0,0,12,0" FontSize="13"/>
@@ -280,11 +277,11 @@
                                  Content="烧富芮坤" FontSize="13"/>
                     <CheckBox Content="启用条码" IsChecked="{Binding RequireBarcode}" Margin="14,0,0,0"
                               VerticalAlignment="Center" IsEnabled="{Binding IsIdle}" FontSize="13"
-                              ToolTip="勾选后，参与本轮烧录的每一路都必须先扫条码，缺一路就不开始；不勾则保持原流程。点一下通道卡片再扫码，条码直接落到那张卡片上"/>
+                              ToolTip="开烧前自动按勾选通道扫码"/>
                     <!-- 主控复位方式：调试期要在"IO 卡自动复位"与"人工按键"之间来回切，所以工具条上给一颗；复位等待等参数在烧录配置里改 -->
                     <CheckBox Content="固高复位" IsChecked="{Binding UseGoogolReset}" Margin="14,0,0,0"
                               VerticalAlignment="Center" IsEnabled="{Binding IsIdle}" FontSize="13"
-                              ToolTip="勾选后：每轮开始把 D000~D007 对应位置高，本路烧录工具报 Ready 时由固高 IO 卡拉低并保持低电平，下一轮再恢复高；不勾保持人工按这一路的复位键。IO 卡初始化不成只提示一声，本轮主控复位退回人工按，不拦烧录。等待时间与初始化口径见「配置 → 烧录配置 → 烧录设置」"/>
+                              ToolTip="自动复位；不勾则人工按键"/>
                     <Border Background="#EEF2F7" CornerRadius="4" Padding="8,3" Margin="12,0,0,0"
                             VerticalAlignment="Center">
                         <TextBlock Text="{Binding PhaseText}" FontSize="12" FontWeight="SemiBold"
@@ -293,19 +290,22 @@
                 </StackPanel>
 
                 <StackPanel Grid.Row="0" Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="下载工程数据" Style="{StaticResource Style.ToolButton}"
+                            Command="{Binding DownloadProjectDataCommand}"
+                            ToolTip="下载工程数据进烧录器"/>
                     <Button Content="全选" Style="{StaticResource Style.ToolButton}"
                             Command="{Binding CheckAllChannelsCommand}" IsEnabled="{Binding IsIdle}"
-                            ToolTip="选择全部通道参与本轮烧录"/>
+                            ToolTip="全部通道参与本轮"/>
                     <Button Content="全不选" Style="{StaticResource Style.ToolButton}"
                             Command="{Binding UncheckAllChannelsCommand}" IsEnabled="{Binding IsIdle}"
-                            ToolTip="取消全部通道的本轮参与"/>
+                            ToolTip="全部通道不参与本轮"/>
                     <Button Content="清空结果" Style="{StaticResource Style.ToolButton}"
                             Command="{Binding ResetResultsCommand}"/>
                     <Button Content="停止" Style="{StaticResource Style.ToolButton}"
                             Command="{Binding StopRoundCommand}"
-                            ToolTip="正在跑的那几路各自收尾，其余不再启动（只想停一路：右键那张卡片）"/>
+                            ToolTip="停止本轮；单路右键卡片"/>
                     <Button Style="{StaticResource Style.PrimaryButton}" Command="{Binding StartRoundCommand}"
-                            ToolTip="按当前勾的范围并发开一轮（开烧前会先把配置落盘）">
+                            ToolTip="按勾选通道开始烧录">
                         <StackPanel Orientation="Horizontal">
                             <materialDesign:PackIcon Kind="FlashOutline" Width="14" Height="14"
                                                      VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -316,8 +316,10 @@
 
                 <StackPanel Grid.Row="1" Grid.ColumnSpan="4" Margin="0,8,0,0">
                     <TextBlock Text="{Binding ActionHintText}" Style="{StaticResource Style.SubText}" TextWrapping="Wrap"/>
-                    <TextBlock Text="参数在菜单「配置 → 烧录配置」里改：「全局参数」是两颗芯片共用的，「通道配置」一行就是一条路"
+                    <TextBlock Text="参数在「配置 → 烧录配置」修改"
                                Style="{StaticResource Style.SubText}" Foreground="{StaticResource Brush.Primary}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding ScanText}" Style="{StaticResource Style.SubText}" Margin="0,4,0,0"
+                               Visibility="{Binding HasScanText, Converter={StaticResource BoolToVisibility}}"/>
                 </StackPanel>
             </Grid>
         </Border>
@@ -383,7 +385,6 @@
                     <ListBox Grid.Row="2" Margin="8,6,8,8"
                              ItemsSource="{Binding Channels}"
                              SelectedItem="{Binding SelectedCard, Mode=TwoWay}"
-                             SelectionChanged="ChannelList_SelectionChanged"
                              ItemTemplate="{StaticResource Tpl.ChannelCard}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              HorizontalContentAlignment="Stretch"
@@ -516,6 +517,8 @@
                                Foreground="{StaticResource Brush.Fail}"
                                Visibility="{Binding HasConfigIssueText, Converter={StaticResource BoolToVisibility}}"/>
                     <TextBlock Text="{Binding IsDetectingText}" Style="{StaticResource Style.SubText}"
+                               TextWrapping="Wrap" Margin="0,4,0,0"/>
+                    <TextBlock Text="{Binding IsDownloadingText}" Style="{StaticResource Style.SubText}"
                                TextWrapping="Wrap" Margin="0,4,0,0"/>
                     <TextBlock Text="{Binding DetectText}" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"
                                TextWrapping="Wrap" Margin="0,4,0,0"/>

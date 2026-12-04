@@ -55,13 +55,13 @@ namespace TORNPISolution.Share.Models
         /// <summary>本通道主控 MCU 烧录用的串口号（以太网转 TTL 虚拟出的 COM，工具命令行的 -p 参数就带它）；这类虚拟口无自证手段只能人工配准，启动时校验有无重复或已消失的口。</summary>
         public string FreqchipPortName { get; set; } = string.Empty;
 
-        /// <summary>本轮扫入的产品条码（仅运行态，不落盘；启用条码校验时，空值不允许开始烧录，扫码枪回车录入）</summary>
+        /// <summary>本轮扫入的产品条码（仅运行态，不落盘；启用条码校验时，空值不允许开始烧录，由对应海康相机回填）</summary>
         [JsonIgnore]
         public string Barcode { get; set; } = string.Empty;
     }
 
     /// <summary>
-    /// WizPro 烧录器参数。工程数据由厂商上位机下载进烧录器内部 Flash，本程序只负责启动烧写
+    /// WizPro 烧录器参数。工程数据可由 WizProXF_PlusX.exe 下载进烧录器内部 Flash；本程序的烧写链路仍只负责启动烧写
     /// （复位自检 → 启动烧写 → 收过程状态）。
     /// </summary>
     public class WizProFlashSettings
@@ -87,6 +87,15 @@ namespace TORNPISolution.Share.Models
         /// 只在现场已经确认过内部数据就是当轮版本时才建议关（省掉每路一次自检的等待）。
         /// </summary>
         public bool SelfCheckBeforeProgram { get; set; } = true;
+
+        /// <summary>WizProXF_PlusX.exe 完整路径：只用于把工程数据下载进烧录器，不参与启动芯片烧写</summary>
+        public string ProjectDataToolPath { get; set; } = string.Empty;
+
+        /// <summary>工程数据文件完整路径（命令行 -LF）</summary>
+        public string ProjectDataFilePath { get; set; } = string.Empty;
+
+        /// <summary>工程数据对应的芯片型号（命令行 -CP），需与厂商上位机“选择芯片”菜单中的名称一致</summary>
+        public string ProjectDataChipName { get; set; } = string.Empty;
     }
 
     /// <summary>

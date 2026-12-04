@@ -89,7 +89,7 @@
                                            Style="{StaticResource Style.GroupTitle}" Margin="0,0,0,4"/>
 
                                 <TextBlock Style="{StaticResource Style.HintWrap}" Margin="0,0,0,6"
-                                           Text="工程数据由厂商上位机下载进烧录器，本程序只负责启动烧写；每路开完串口要不要先做一次复位自检，在「烧录设置」页里勾。"/>
+                                           Text="工程数据可用烧录页「下载工程数据」按钮通过 WizProXF_PlusX.exe 下载进烧录器；本程序仍只负责启动烧写。每路开完串口要不要先做一次复位自检，在「烧录设置」页里勾。"/>
 
                                 <TextBlock Text="超时" Style="{StaticResource Style.SectionTitle}"/>
                                 <UniformGrid Columns="3">
@@ -132,6 +132,42 @@
                                     <TextBlock Grid.Column="2" Style="{StaticResource Style.HintWrap}"
                                                Text="默认 1M、8 数据位、2 停止位；转接芯片不支持 1M 时会一直收不到帧"/>
                                 </Grid>
+
+                                <TextBlock Text="工程数据下载（WizProXF_PlusX）" Style="{StaticResource Style.SectionTitle}" Margin="0,14,0,0"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="18"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="18"/>
+                                        <ColumnDefinition Width="220"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="下载工具 exe" Style="{StaticResource Style.CellLabel}"/>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="浏览" Style="{StaticResource Style.ToolButton}"
+                                                    Margin="8,0,0,0" Click="BrowseWizProProjectDataTool_Click"/>
+                                            <TextBox x:Name="WizProProjectDataToolBox" Style="{StaticResource Style.CfgBox}"
+                                                     Text="{Binding Config.WizPro.ProjectDataToolPath, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="工程数据文件" Style="{StaticResource Style.CellLabel}"/>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="浏览" Style="{StaticResource Style.ToolButton}"
+                                                    Margin="8,0,0,0" Click="BrowseWizProProjectDataFile_Click"/>
+                                            <TextBox x:Name="WizProProjectDataFileBox" Style="{StaticResource Style.CfgBox}"
+                                                     Text="{Binding Config.WizPro.ProjectDataFilePath, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4" Margin="18,0,0,0">
+                                        <TextBlock Text="芯片型号（-CP）" Style="{StaticResource Style.CellLabel}"/>
+                                        <TextBox x:Name="WizProProjectDataChipBox" Style="{StaticResource Style.CfgBox}"
+                                                 Text="{Binding Config.WizPro.ProjectDataChipName, UpdateSourceTrigger=PropertyChanged}"/>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Style="{StaticResource Style.HintWrap}" Margin="0,6,0,0"
+                                           Text="只下载工程数据到烧录器，不改变现有 APRG 烧写流程；固定使用 -V3 -CH=8。下载时不要开烧。"/>
                             </StackPanel>
                         </Border>
 

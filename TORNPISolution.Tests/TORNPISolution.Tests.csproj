@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\TORNPISolution\Views\BoardConfigWindow.xaml"
+          Link="TestData\BoardConfigWindow.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\TORNPISolution\Views\FlashingView.xaml"
+          Link="TestData\FlashingView.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\TORNPISolution\Views\FlashConfigWindow.xaml"
+          Link="TestData\FlashConfigWindow.xaml"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TORNPISolution.Service\TORNPISolution.Service.csproj" />
+    <ProjectReference Include="..\TORNPISolution\TORNPISolution.csproj" />
+    <ProjectReference Include="..\TORNPISolution.Interface\TORNPISolution.Interface.csproj" />
+    <ProjectReference Include="..\TORNPISolution.Share\TORNPISolution.Share.csproj" />
+  </ItemGroup>
+</Project>

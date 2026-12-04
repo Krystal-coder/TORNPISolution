@@ -51,6 +51,12 @@ namespace TORNPISolution.Views
         private void BrowseFreqchipFirmware_Click(object sender, RoutedEventArgs e)
             => Browse((TextBox)FreqchipFirmwareBox, "固件文件", "所有文件 (*.*)|*.*");
 
+        private void BrowseWizProProjectDataTool_Click(object sender, RoutedEventArgs e)
+            => Browse((TextBox)WizProProjectDataToolBox, "WizProXF_PlusX.exe", "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*");
+
+        private void BrowseWizProProjectDataFile_Click(object sender, RoutedEventArgs e)
+            => Browse((TextBox)WizProProjectDataFileBox, "工程数据文件", "工程数据 (*.bin;*.hex;*.s19;*.elf)|*.bin;*.hex;*.s19;*.elf|所有文件 (*.*)|*.*");
+
         /// <summary>开文件框并把选中的路径写进目标文本框；取消时原值不动，避免一次误点清空路径框里现成的路径</summary>
         private void Browse(TextBox target, string title, string filter)
         {

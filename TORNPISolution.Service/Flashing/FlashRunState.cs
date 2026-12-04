@@ -8,8 +8,11 @@ namespace TORNPISolution.Service.Flashing
     public static class FlashRunState
     {
         public static bool IsRunning { get; private set; }
+        public static bool IsScanning { get; private set; }
 
         /// <summary>更新运行态</summary>
         public static void SetRunning(bool running) => IsRunning = running;
+
+        public static void SetScanning(bool scanning) => IsScanning = scanning;
     }
 }

@@ -77,6 +77,7 @@ namespace TORNPISolution
             services.AddSingleton<IBoardTestConfigService, BoardTestConfigService>();
             // 烧录编排与记录：单例只持有配置服务与日志，每轮的状态在方法内自建，不跨轮残留
             services.AddSingleton<IFlashingService, FlashingService>();
+            services.AddSingleton<IFlashingBarcodeService, FlashingBarcodeService>();
             services.AddSingleton<IFlashRecordService, FlashRecordService>();
             services.AddSingleton<IProtocolCommandConfigService, ProtocolCommandConfigService>();
             services.AddSingleton(_ => HardwareManager.Instance);

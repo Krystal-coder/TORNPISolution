@@ -15,6 +15,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TORNPISolution.Service", "T
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TORNPISolution.Data", "TORNPISolution.Data\TORNPISolution.Data.csproj", "{CA9EAF2C-D657-4F72-B5F5-3CFC7780B235}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TORNPISolution.Tests", "TORNPISolution.Tests\TORNPISolution.Tests.csproj", "{B5650929-CA92-4D68-AD49-61799972D54F}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -97,6 +99,18 @@ Global
 		{CA9EAF2C-D657-4F72-B5F5-3CFC7780B235}.Release|x64.Build.0 = Release|Any CPU
 		{CA9EAF2C-D657-4F72-B5F5-3CFC7780B235}.Release|x86.ActiveCfg = Release|Any CPU
 		{CA9EAF2C-D657-4F72-B5F5-3CFC7780B235}.Release|x86.Build.0 = Release|Any CPU
+		{B5650929-CA92-4D68-AD49-61799972D54F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B5650929-CA92-4D68-AD49-61799972D54F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B5650929-CA92-4D68-AD49-61799972D54F}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B5650929-CA92-4D68-AD49-61799972D54F}.Debug|x64.Build.0 = Debug|Any CPU
+		{B5650929-CA92-4D68-AD49-61799972D54F}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{B5650929-CA92-4D68-AD49-61799972D54F}.Debug|x86.Build.0 = Debug|Any CPU
+		{B5650929-CA92-4D68-AD49-61799972D54F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B5650929-CA92-4D68-AD49-61799972D54F}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B5650929-CA92-4D68-AD49-61799972D54F}.Release|x64.ActiveCfg = Release|Any CPU
+		{B5650929-CA92-4D68-AD49-61799972D54F}.Release|x64.Build.0 = Release|Any CPU
+		{B5650929-CA92-4D68-AD49-61799972D54F}.Release|x86.ActiveCfg = Release|Any CPU
+		{B5650929-CA92-4D68-AD49-61799972D54F}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
