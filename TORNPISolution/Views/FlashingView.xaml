@@ -137,7 +137,6 @@
                                Visibility="{Binding BarcodeVisible, Converter={StaticResource BoolToVisibility}}"
                                ToolTip="由海康相机读取"/>
 
-                    <!-- 两颗芯片各一行：All 档上下两段同时跑，合在一行里"等芯片复位"会被另一段的"写入 60%"盖掉，看不出这一路卡在哪 -->
                     <ItemsControl Grid.Row="3" ItemsSource="{Binding Rows}" Margin="0,6,0,0">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>

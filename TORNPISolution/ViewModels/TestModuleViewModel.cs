@@ -50,7 +50,7 @@ namespace TORNPISolution.ViewModels
             set => SetProperty(ref _sequence, value);
         }
 
-        /// <summary>本轮大项用时（秒）：模块派发到收尾回填的实测墙钟，由 MainViewModel 在模块跑完后写入；null = 本轮没跑到</summary>
+        /// <summary>本轮大项用时（秒）</summary>
         public double? RunDurationSeconds
         {
             get => _runDurationSeconds;

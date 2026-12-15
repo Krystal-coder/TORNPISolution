@@ -155,7 +155,7 @@ namespace TORNPISolution.ViewModels
         private readonly HashSet<(string Item, int Series)> _waveformDirty = new();
         private DateTime _lastWaveformFlush = DateTime.MinValue;
 
-        /// <summary>采样点回调（后台线程，带测试项名与曲线号）：入对应缓存并标脏，最多 150ms 节流刷一次 UI</summary>
+        /// <summary>采样点回调（后台线程，带测试项名与曲线号）</summary>
         private void OnPressureSampled(string itemName, PressureSamplePoint point)
         {
             var key = (itemName, point.Series);
@@ -181,7 +181,7 @@ namespace TORNPISolution.ViewModels
             FlushWaveform();
         }
 
-        /// <summary>把本轮变化的采样点快照刷到对应 TestItemViewModel（调度到主线程，按项名+曲线号匹配）</summary>
+        /// <summary>把本轮变化的采样点快照刷到对应 TestItemViewModel</summary>
         private void FlushWaveform()
         {
             List<(string Item, int Series, PressureSamplePoint[] Points)> snapshots;
@@ -219,7 +219,7 @@ namespace TORNPISolution.ViewModels
             });
         }
 
-        /// <summary>清空波形数据（每轮运行开始前调用：缓存与各测试项的采样点快照，含产品回传曲线）</summary>
+        /// <summary>清空波形数据</summary>
         private void ClearWaveform()
         {
             lock (_waveformLock)
@@ -267,7 +267,7 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>设备连接失败的气泡留几秒：够读完两行字，又不至于跑几轮就攒一屏要点关闭的框（HandyControl 内部最低 2 秒）</summary>
+        /// <summary>设备连接失败的气泡</summary>
         private const int DeviceFailGrowlSeconds = 5;
 
         /// <summary>入库成功/滞留提示气泡留几秒</summary>
@@ -279,7 +279,7 @@ namespace TORNPISolution.ViewModels
         /// <summary>产品串口被辅助功能占着、方案开不了跑时的提示留几秒</summary>
         private const int PortBusyGrowlSeconds = 8;
 
-        /// <summary>设备连接失败通知：Growl 错误气泡，几秒后自己收，鼠标停在气泡上 HandyControl 会把计时清零。Error 档在 !IsCustom 时硬置 StaysOpen=true（就是不自动关，8 路一起报错就得挨个点关闭）；走 IsCustom=true 才会上启动关闭的计时器，而图标与红色仍按 Error 默认给（源码那边是 ??= 兜底），外观不变；同一份内容在页底状态条、明细表与日志里都还在。</summary>
+        /// <summary>设备连接失败通知</summary>
         private void OnDeviceConnectionFailed(string moduleName, string message)
         {
             Application.Current?.Dispatcher.InvokeAsync(() =>
@@ -293,7 +293,7 @@ namespace TORNPISolution.ViewModels
             });
         }
 
-        /// <summary>人工操作提示：弹模态框告知测试员该按哪个键，用户点确定前测试线程挂在这里等。MessageBox 自己的模态消息循环会继续泵消息，UI 线程不会冻住；点确定后 InvokeAsync 的 Task 完成。模态框期间主窗口不可操作，“停止”按钮要等点完确定才点得到。框存活多久就是测试员动手多久，这段从用时里扣掉。</summary>
+        /// <summary>操作提示</summary>
         private async Task OnOperatorPromptRequested(string moduleName, string message)
         {
             var dispatcher = Application.Current?.Dispatcher;
@@ -343,7 +343,7 @@ namespace TORNPISolution.ViewModels
                 : DragDropEffects.Move;
         }
 
-        /// <summary>拖拽释放：从模块库拖入按落点插入；方案内拖拽调整执行顺序；运行中禁止拖放</summary>
+        /// <summary>拖拽释放</summary>
         void IDropTarget.Drop(IDropInfo dropInfo)
         {
             if (IsRunning || dropInfo.Data is not TestModuleViewModel module)
@@ -377,7 +377,7 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>模块库显示清单：只放当前工位类别的模块，XAML 绑定与拖拽源都吃它；全量清单在 _catalog——方案加载/重建要按 Id 查任意类别的模块，拿这份过滤后的清单查会静默查不着、方案变空。</summary>
+        /// <summary>模块库显示清单</summary>
         public ObservableCollection<TestModuleViewModel> LibraryModules { get; } = new();
 
         /// <summary>当前工位类别显示名（模块库副标题）</summary>
@@ -447,13 +447,13 @@ namespace TORNPISolution.ViewModels
         /// <summary>菜单行最右侧那枚返回键要不要给（入口页上没有自己可返）</summary>
         public bool ShowBackButton => !IsEntryPage;
 
-        /// <summary>返回键文字：辅助功能页是从整机页的模块库底部进来的，回去就回那一页，不用人再在工位选择页点一次</summary>
+        /// <summary>返回键文字</summary>
         public string BackButtonText => IsAuxPage(SelectedPage) ? "← 返回整机测试" : "← 返回工位选择";
 
         /// <summary>入口页注释</summary>
         public string LastStationHintText => $"上次这台机器用的是：{_lastStation.ToDisplay()}";
 
-        /// <summary>重建模块库快照：A05/A06/A21 等目录项按当前仪器配置动态生成（BP-003 一点一项、BP-004 一组一轮一项 + 每组重复性、BP-005 一点一轮一项 + 每点重复性）；配置改点后无需重启，但只有走到本方法才重建快照：展开模块库、加载方案、点运行三处，关掉配置对话框不触发，改完直接拖模块拿到的仍是上一份快照。</summary>
+        /// <summary>重建模块库</summary>
         private void RefreshModuleCatalog()
         {
             BuildCatalog();
@@ -746,7 +746,7 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>运行/停止切换入口：空闲时启动方案，运行中触发停止（取消令牌）</summary>
+        /// <summary>运行/停止切换入口</summary>
         private void RunOrStop()
         {
             _log.Info($"{DateTime.Now} Start calling the MainViewModel.RunOrStop() method . {Environment.NewLine}");
@@ -766,7 +766,7 @@ namespace TORNPISolution.ViewModels
                     return;
                 }
 
-                // 单板那一轮也在抢同一批仪器（综测仪/读码器/网关），它跑着时同样不开方案；上面已挡过自己的 IsRunning，所以 TestRunState 这里为真只可能是单板那一轮占着
+          
                 if (TestRunState.IsRunning)
                 {
                     _log.Warn("单板轮次正在跑，忽略启动测试方案的请求");
@@ -802,7 +802,7 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>全部测完后统一汇总：任一小项失败即整体 NG；运行中点"停止"会取消令牌，当前模块尽快退出、后续模块不再执行。</summary>
+        /// <summary>全部测完后统一汇总</summary>
         private async void RunPlan()
         {
             if (IsRunning)
@@ -813,8 +813,8 @@ namespace TORNPISolution.ViewModels
             _log.Info($"{DateTime.Now} Start calling the MainViewModel.RunPlan() method . {Environment.NewLine}");
             IsRunning = true;
             TestRunState.SetRunning(true);
-            _runStartedAt = DateTime.Now;   // 入库快照的 StartedAt
-            // 上一轮入库失败滞留的快照会被本轮快照覆盖：先记一笔，别让数据无声消失
+            _runStartedAt = DateTime.Now;   
+
             if (_pendingSaveSnapshot != null)
                 _log.Warn($"开新一轮将覆盖上一轮未入库的快照（{_pendingSaveSnapshot.Items.Count} 项）——需要留档请先点「重试保存」");
             SetLastSavedReportNo(null);     // 开跑即作废上一轮编号：本轮没入库前「导出报告」必须是灰的，否则导的是上一轮
@@ -1075,8 +1075,7 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>从方案模块树采入库快照：模块/项名/判定/双值/原始文本/规格快照/逐点子表/大项用时全带上（含未测项）；
-        /// 保存服务只认快照，不认识 ViewModel。</summary>
+        /// <summary>从方案模块树采入库</summary>
         private TestRunSnapshot BuildRunSnapshot()
         {
             var snapshot = new TestRunSnapshot
@@ -1142,7 +1141,7 @@ namespace TORNPISolution.ViewModels
             return snapshot;
         }
 
-        /// <summary>量测时间快照：只有 BPA700 且本轮排了血压静态压力精度测试才有效（康伟达按收敛判据稳压、不读该参数）</summary>
+        /// <summary>量测时间</summary>
         private int? ResolveMeasureSeconds()
         {
             if (!PlanModules.Any(m => m.Id == TestModuleIds.BpStaticAccuracyTest)) return null;
@@ -1220,7 +1219,7 @@ namespace TORNPISolution.ViewModels
 
         private bool CanSwitchPage() => !IsRunning && !_flashing.IsRunning && !_board.IsRunning;
 
-        /// <summary>辅助功能页（加速度充电检查 / ECG 波形采集）：都不算一台机器的工位，返回一律回整机页，也不记进"上次用的是哪一站"</summary>
+        /// <summary>辅助功能页</summary>
         private static bool IsAuxPage(WorkbenchPage page) => page is WorkbenchPage.AccelCheck or WorkbenchPage.EcgCapture;
 
         /// <summary>停在辅助功能页且那一页还占着产品串口（连着、正在推流或正在收尾都算）：没点「断开」交出口就不让离开本页</summary>
@@ -1376,7 +1375,7 @@ namespace TORNPISolution.ViewModels
                                   .FirstOrDefault(c => c.HasValue)
                ?? _libraryCategory;
 
-        /// <summary>别的工位类别是否已占用这个名字（View 保存前问一句）：方案名就是文件名，整机/单板同名会互相覆盖、两边界面看不出关联，撞名很难查，所以拦一下。</summary>
+        /// <summary>工位类别</summary>
         public bool IsPlanNameTakenByOtherCategory(string planName)
         {
             if (string.IsNullOrWhiteSpace(planName)) return false;

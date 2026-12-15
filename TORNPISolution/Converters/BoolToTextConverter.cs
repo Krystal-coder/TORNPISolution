@@ -4,7 +4,7 @@ using System.Windows.Data;
 namespace TORNPISolution.Converters
 {
     /// <summary>
-    /// bool → 文本转换器：parameter 为 "A|B" 时，true 取 A、false 取 B（供同一模板按设备页签切换文案）。
+    /// bool → 文本转换器
     /// </summary>
     [ValueConversion(typeof(bool), typeof(string))]
     public class BoolToTextConverter : IValueConverter

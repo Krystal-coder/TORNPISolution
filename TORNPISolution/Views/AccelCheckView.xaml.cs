@@ -43,7 +43,7 @@ namespace TORNPISolution.Views
             ApplyChartRowHeight();
         }
 
-        /// <summary>曲线行高只能由代码给：RowDefinition 不在视觉树里，XAML 那条绑定会先撞上主窗口的视图模型报一条错误</summary>
+        /// <summary>曲线行高</summary>
         private void OnChartToggled(object? sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(AccelCheckViewModel.IsChartVisible)) ApplyChartRowHeight();

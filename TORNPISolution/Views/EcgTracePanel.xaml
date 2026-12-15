@@ -22,8 +22,7 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- 本路轴设置：X 宽度 + Y 上下限 + 应用/放大/缩小/重置缩放/回到最新。
-             右侧读数放独立一档，变长不会把左边的键顶走（WrapPanel 里一个读数变长会整条重排） -->
+        <!-- 本路轴设置：X 宽度 + Y 上下限 + 应用/放大/缩小/重置缩放/回到最新 -->
         <Border Grid.Row="0" Style="{StaticResource Style.PanelCard}" Padding="12,6">
             <Grid>
                 <Grid.ColumnDefinitions>

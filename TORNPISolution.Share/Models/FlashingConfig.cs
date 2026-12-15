@@ -105,6 +105,16 @@ namespace TORNPISolution.Share.Models
     /// </summary>
     public class FreqchipFlashSettings
     {
+        /// <summary>
+        /// 富芮坤主控烧录方式（二选一，启用其中一套）：
+        /// <see cref="FreqchipFlashMode.CommandLine"/> 走厂商命令行工具（freqchip_flash_tool）逐路一个 COM、一个进程；
+        /// <see cref="FreqchipFlashMode.Burner"/> 走一拖多通道烧录器（slq.exe）单 COM 控多通道。
+        /// </summary>
+        public FreqchipFlashMode Mode { get; set; } = FreqchipFlashMode.CommandLine;
+
+        /// <summary>多通道烧录器（slq.exe）参数：仅 <see cref="Mode"/> 为 <see cref="FreqchipFlashMode.Burner"/> 时生效</summary>
+        public SlqFlashSettings Slq { get; set; } = new();
+
         /// <summary>烧录工具完整路径（-download 那个 exe）</summary>
         public string ToolPath { get; set; } = string.Empty;
 
@@ -125,6 +135,47 @@ namespace TORNPISolution.Share.Models
 
         /// <summary>单路整轮超时（毫秒）：工具卡住不退出时的兜底，到点杀进程并按失败记</summary>
         public int ProcessTimeoutMs { get; set; } = 180_000;
+    }
+
+    /// <summary>
+    /// 富芮坤主控烧录方式（二选一，勾选启用其中一套）：
+    /// 命令行工具逐路烧，或一拖多通道烧录器单 COM 控多通道。
+    /// </summary>
+    public enum FreqchipFlashMode
+    {
+        /// <summary>厂商命令行工具（freqchip_flash_tool）：每路一个 COM、一个独立进程</summary>
+        CommandLine = 0,
+
+        /// <summary>一拖多通道烧录器（slq.exe）：一个 COM 控全部通道，一条命令批量烧</summary>
+        Burner = 1,
+    }
+
+    /// <summary>
+    /// 一拖多通道烧录器（slq.exe）参数。与命令行工具完全不同：一个 COM 控全部通道，
+    /// 一条 <c>slq.exe burn --ch ... --json</c> 内部完成 握手→导入(CRC 相同自动跳过)→擦除/写入/校验→逐通道结果。
+    /// </summary>
+    public class SlqFlashSettings
+    {
+        /// <summary>烧录器命令行工具完整路径（slq.exe）</summary>
+        public string ToolPath { get; set; } = string.Empty;
+
+        /// <summary>待烧固件完整路径（burn/import 的 --m3）</summary>
+        public string FirmwarePath { get; set; } = string.Empty;
+
+        /// <summary>烧录器串口号（单口控所有通道，burn 的 -p）；USB 虚拟串口，通常 4000000 波特率</summary>
+        public string PortName { get; set; } = string.Empty;
+
+        /// <summary>波特率（-b），烧录器默认 4000000</summary>
+        public int BaudRate { get; set; } = 4_000_000;
+
+        /// <summary>烧录核（--core）：m3 / dsp / m32</summary>
+        public string Core { get; set; } = "m3";
+
+        /// <summary>烧录前先导入固件（--import --m3）：CRC 相同会自动跳过，重复调用无副作用</summary>
+        public bool ImportBeforeBurn { get; set; } = true;
+
+        /// <summary>整批烧录超时（秒，--burn-timeout）：工具卡住不退出时的兜底</summary>
+        public int BurnTimeoutSeconds { get; set; } = 120;
     }
 
     /// <summary>富芮坤工具 -chip 参数的取值（对应工具支持的芯片系列）</summary>

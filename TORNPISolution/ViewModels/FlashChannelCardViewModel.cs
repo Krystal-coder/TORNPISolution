@@ -234,16 +234,18 @@ namespace TORNPISolution.ViewModels
     public class FlashChannelCardViewModel : ViewModelBase
     {
         private readonly FlashChannelSettings _settings;
+        private readonly FlashingConfig _config;
 
         private bool _selected = true;
         private bool _isBusy;
         private string _wizProPortName;
         private string _freqchipPortName;
 
-        public FlashChannelCardViewModel(int channel, FlashChannelSettings settings)
+        public FlashChannelCardViewModel(int channel, FlashChannelSettings settings, FlashingConfig config)
         {
             Channel = channel;
             _settings = settings;
+            _config = config ?? throw new ArgumentNullException(nameof(config));
             _wizProPortName = settings.WizProPortName?.Trim() ?? string.Empty;
             _freqchipPortName = settings.FreqchipPortName?.Trim() ?? string.Empty;
             _settings.WizProPortName = _wizProPortName;
@@ -252,9 +254,21 @@ namespace TORNPISolution.ViewModels
             Rows = new[]
             {
                 new FlashChannelRowViewModel(FlashAction.WizProFlash, () => WizProPortName),
-                new FlashChannelRowViewModel(FlashAction.FreqchipMcu, () => FreqchipPortName),
+                new FlashChannelRowViewModel(FlashAction.FreqchipMcu, FreqchipPortDisplay),
             };
         }
+
+        /// <summary>
+        /// 富芮坤行显示的端口：多通道烧录器模式下全通道共用一个烧录器串口（不按通道分），
+        /// 命令行模式下仍显示本通道自己的主控串口。
+        /// </summary>
+        private string FreqchipPortDisplay()
+            => _config.Freqchip.Mode == FreqchipFlashMode.Burner
+                ? _config.Freqchip.Slq.PortName?.Trim() ?? string.Empty
+                : FreqchipPortName;
+
+        /// <summary>烧录方式（命令行/烧录器）切换后刷新富芮坤行的端口标签</summary>
+        public void RaiseFreqchipPortChanged() => Rows[1].RaisePortChanged();
 
         /// <summary>通道号，就是清单里的行号（第一行是通道 1）</summary>
         public int Channel { get; }

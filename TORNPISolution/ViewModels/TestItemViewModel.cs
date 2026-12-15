@@ -199,7 +199,7 @@ namespace TORNPISolution.ViewModels
 
         public string? ProductRawText => _productText;
 
-        /// <summary>本项耗时（秒）：上一项上报（模块首项取派发时刻）到本项上报的墙钟，由 MainViewModel 在逐项回调里写入；null = 本轮没跑到这项</summary>
+        /// <summary>本项耗时（秒）：上一项上报（模块首项取派发时刻），由 MainViewModel 在逐项回调里写入；null = 本轮没跑到这项</summary>
         public double? RunSeconds
         {
             get => _runSeconds;

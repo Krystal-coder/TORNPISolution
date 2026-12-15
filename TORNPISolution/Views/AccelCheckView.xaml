@@ -14,14 +14,13 @@
     <UserControl.Resources>
         <conv:BoolToVisibilityConverter x:Key="BoolToVis"/>
 
-        <!-- 选中行不再依赖主题配色  -->
+        <!-- 选中行不再依赖主题  -->
         <Style x:Key="Style.AccelRow" TargetType="DataGridRow">
             <Setter Property="Background" Value="Transparent"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True">
                     <Setter Property="Background" Value="{StaticResource Brush.Primary.Light}"/>
                 </DataTrigger>
-                <!-- 超差行放后面：两条同时命中时以红底为准，选中不能把超差盖掉 -->
                 <DataTrigger Binding="{Binding IsExceeded}" Value="True">
                     <Setter Property="Background" Value="{StaticResource Brush.Fail.Light}"/>
                 </DataTrigger>
@@ -348,7 +347,7 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <!-- 横轴窗口：长测只盯最近这一窗，采样中跟着尾部滚，不挤成细缝 -->
+                <!-- 横轴窗口 -->
                 <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,4,0,0">
                     <TextBlock Text="横轴窗口(秒)" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,0"
                                Foreground="{StaticResource Brush.Text.Main}"/>
@@ -368,7 +367,7 @@
                             Command="{Binding ClearRollCurveCommand}" ToolTip="把曲线缓冲、图例、线一起清掉，从空白重画；已落盘的文件不受影响"/>
                 </StackPanel>
 
-                <!-- 留白钉死（左 48 装 Y 轴标签，下 30 装 X 轴标签与轴名）：不钉时图表自己算，标签一多就把上下摊厚，行高一小就没多少地方画线 -->
+                <!-- （左 48 装 Y 轴标签，下 30 装 X 轴标签与轴名） -->
                 <lvc:CartesianChart Grid.Row="2" Margin="0,4,0,0"
                                     DrawMargin="48,8,8,30"
                                     Series="{Binding RollSeries}"

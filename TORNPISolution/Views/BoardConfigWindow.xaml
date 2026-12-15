@@ -14,13 +14,8 @@
         FontFamily="Microsoft YaHei UI"
         d:DataContext="{d:DesignInstance Type=viewModels:BoardChannelViewModel}">
 
-    <!-- 单板的工装配置收在一页里：这一路叫什么/跑不跑（通道配置）、这几路落在哪几台设备上（工位仪器）。
-         本轮跑哪几项不在这里——那是作业定义，菜单「测试项」单独一扇窗，两者改的频率差得远，
-         挤在同一扇窗里只会让人为了勾一项而多开两页。
-         工位仪器那三块是从「仪器链接配置」整块搬过来的，那边不再留——一份配置只留一个入口，
-         不会出现两处界面各存一份快照、谁后保存谁把对方的数组整份替换掉。 -->
     <Window.Resources>
-        <!-- 说明文字：长句必须换行，否则会被列宽裁掉后半句 -->
+        <!-- 说明文字 -->
         <Style x:Key="Style.HintWrap" TargetType="TextBlock" BasedOn="{StaticResource Style.Hint}">
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="LineHeight" Value="16"/>
@@ -30,7 +25,6 @@
             <Setter Property="Margin" Value="0,0,0,4"/>
         </Style>
 
-        <!-- 表头与下面每一行写死同一组列宽，所以能正对上 -->
         <Style x:Key="Style.GridHead" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="Foreground" Value="{StaticResource Brush.Text.Sub}"/>
@@ -60,7 +54,6 @@
         </DataTemplate>
 
         <views:ReaderChannelConverter x:Key="ReaderChannelConverter"/>
-        <!-- 一台读码器一行：相机侧那两个口和两段文本都得对得上，列比网口仪器多 -->
         <DataTemplate x:Key="Template.ReaderRow">
             <Border BorderBrush="{StaticResource Brush.Panel.Border}" BorderThickness="0,0,0,1">
                 <Grid Margin="12,5">
@@ -327,7 +320,7 @@
             </TabItem>
         </TabControl>
 
-        <!-- 按钮行：固定在窗口底部，不跟着内容滚走 -->
+        <!-- 按钮行 -->
         <DockPanel Grid.Row="2" Margin="2,12,2,0" LastChildFill="False">
             <TextBlock DockPanel.Dock="Left" Text="{Binding StatusText}" Style="{StaticResource Style.SubText}"
                        VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="620" LineHeight="18"/>

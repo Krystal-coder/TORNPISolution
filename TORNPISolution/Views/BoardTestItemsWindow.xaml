@@ -12,8 +12,6 @@
         FontFamily="Microsoft YaHei UI"
         d:DataContext="{d:DesignInstance Type=viewModels:BoardChannelViewModel}">
 
-    <!-- 本轮跑哪几项，单独一扇窗：菜单「测试项」直接开这里，不再挤在「单板配置」里当第三页。
-         项数会长到几十，所以是弹窗而不是菜单下拉；它吃的是单板页那份活配置，不另建一份清单。 -->
     <Grid Margin="18,16,18,14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -57,7 +55,6 @@
                                     <CheckBox Grid.Column="0" Content="{Binding Name}" FontSize="13"
                                               VerticalAlignment="Center"
                                               IsChecked="{Binding Selected, Mode=TwoWay}"/>
-                                    <!-- 项名背后再念一句属于哪个模块：项数一多，没有这句就看不出哪几项是同一次采集带出来的 -->
                                     <TextBlock Grid.Column="1" Text="{Binding ModuleText}" FontSize="11"
                                                VerticalAlignment="Center" Margin="12,0,0,0"
                                                Foreground="{StaticResource Brush.Text.Sub}"/>
@@ -70,7 +67,6 @@
         </Border>
 
         <DockPanel Grid.Row="3" Margin="2,12,2,0" LastChildFill="False">
-            <!-- MaxWidth 留足两颗按钮的位子：DockPanel 里先 dock 的先占位，写宽了窗口拉到最窄时「保存」会被顶出去 -->
             <TextBlock DockPanel.Dock="Left" Text="{Binding StatusText}" Style="{StaticResource Style.SubText}"
                        VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="300" LineHeight="18"/>
 

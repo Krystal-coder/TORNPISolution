@@ -2,8 +2,11 @@ namespace TORNPISolution.Data
 {
     /// <summary>
     /// 逐点子表：只有带子表的测试项才有行，用 <see cref="Schema"/> 区分口径（一轮一项的 Channel 行、
-    /// BP-004 的 RepeatMatrix 行、BP-009 的 Event 行等）。统计量列是重复性图表（折线+统计卡）的数据源——
-    /// BP-005 直接来自 Repeat 行，BP-004 由执行端补数值统计行提供。波形采样点不建列，要追溯曲线另加表。
+    /// BP-004 的 RepeatMatrix 行
+    /// BP-009 的 Event 行等）统计量列是重复性图表（折线+统计卡）的数据源
+    /// BP-005 直接来自 Repeat 行
+    /// BP-004 由执行端补数值统计行提供
+    /// 波形采样点不建列，要追溯曲线另加表。
     /// </summary>
     public class TestPointResultEntity
     {

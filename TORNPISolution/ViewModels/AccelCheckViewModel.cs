@@ -21,8 +21,7 @@ using TORNPISolution.Share.Models;
 namespace TORNPISolution.ViewModels
 {
     /// <summary>
-    /// 加速度充电检查页：与整机测试共用被测产品串口，采样先落中转 CSV（切姿态只另起一段），停止保存时再从它固定出 PDF 报告与标红 xlsx，标红版落定即删 CSV。
-    /// 结论与备注不入库，数据以这份 xlsx 为准，因此本页只做采集、比对与落盘，不产测试项、不进方案。
+    /// 加速度充电检查页
     /// </summary>
     public class AccelCheckViewModel : ViewModelBase
     {
@@ -66,7 +65,8 @@ namespace TORNPISolution.ViewModels
             TeachCommand = new RelayCommand(Teach, () => _service.Taught != null || _service.TeachSampleCount > 0);
             ApplyJudgementCommand = new RelayCommand(ApplyJudgement);
             ToggleSaveCommand = new RelayCommand(ToggleSave, () => _service.IsConnected);
-            // 暂停只对已经打开的文件有意义：没开始保存时这颗键灰着，避免点下去什么都没发生
+
+            // 暂停只对已经打开的文件
             PauseSaveCommand = new RelayCommand(TogglePauseSave, () => _service.IsSaving);
             ClearDisplayCommand = new RelayCommand(ClearDisplay, () => Rows.Count > 0);
             OpenFolderCommand = new RelayCommand(OpenFolder);
@@ -86,18 +86,18 @@ namespace TORNPISolution.ViewModels
             RefreshState();
         }
 
-        /// <summary>表格绑定源（只用来盯着看，全量数据在落盘文件里）</summary>
+        /// <summary>表格绑定源</summary>
         public ObservableCollection<AccelCheckRow> Rows { get; } = new();
 
         // ==================== 界面状态 ====================
 
-        /// <summary>产品串口还归不归这一路：连着就归，只有「断开」才交——主界面据此锁住返回键，整机/单板开新一轮前也问一句</summary>
+        /// <summary>锁：整机/单板开新一轮前也问一句</summary>
         public bool IsPortBusy => _service.IsPortBusy;
 
         /// <summary>传感器还在推采样</summary>
         public bool IsSensorRunning => _service.IsSensorRunning;
 
-        /// <summary>串口参数摘要（只读自仪器链接配置，本页不再单独配口）</summary>
+        /// <summary>串口参数摘要</summary>
         public string PortText => _service.IsConnected
             ? $"产品串口：{_service.PortSummary}（与整机测试共用）"
             : $"产品串口：{_service.PortSummary}，参数在「配置 → 仪器链接配置 → 被测产品（DUT）」里改";
@@ -205,7 +205,6 @@ namespace TORNPISolution.ViewModels
 
             try
             {
-                // 回执非空表示串口连上了但产品没应答进入产测，原样摊给操作台
                 HintText = await _service.ConnectAsync();
             }
             catch (Exception ex)

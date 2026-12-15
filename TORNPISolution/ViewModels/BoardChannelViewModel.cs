@@ -13,9 +13,7 @@ using TORNPISolution.Share.Models;
 namespace TORNPISolution.ViewModels
 {
     /// <summary>
-    /// 单板测试页：八条通道各一张卡，跑哪几项在菜单「测试项」里勾（勾一次八条一起跑），也可右键单跑一路。
-    /// 一轮只跑一遍：读码器/网关/综测仪是整批共用的设备，两路各跑一半会互抢连接；不在本轮范围里的通道既不驱动也不上报。
-    /// 勾选项一改就写 board-test.json：这组勾选是本机的作业定义，不自动落盘会丢。
+    /// 单板测试页
     /// </summary>
     public class BoardChannelViewModel : ViewModelBase
     {
@@ -74,7 +72,7 @@ namespace TORNPISolution.ViewModels
             CheckAllChannelsCommand = new RelayCommand(() => SetAllChannelsSelected(true), () => !IsRunning);
             UncheckAllChannelsCommand = new RelayCommand(() => SetAllChannelsSelected(false), () => !IsRunning);
 
-            // 执行端的设备连接失败与人工提示在这一页同样要落到底下那一行，不然现场只看到卡片变红不知道卡在哪
+            // 执行端的设备连接失败与人工提示在这一页同样要落到底下那一行
             _testItem.DeviceConnectionFailed += (module, message) =>
                 OnUi(() => StatusText = $"【{module}】{message}");
         }
@@ -134,12 +132,11 @@ namespace TORNPISolution.ViewModels
             RebuildItemRows();
         }
 
-        /// <summary>勾选项变化：立刻落盘，下次开机还是这一组</summary>
+        /// <summary>勾选项变化</summary>
         private void OnItemCheckedChanged(BoardTestItemOption option)
         {
             if (IsRunning)
             {
-                // 跑一半改勾项，本轮结果与界面上的勾就对不上了；先把这一轮跑完再说
                 option.SetSelectedWithoutSave(!option.Selected);
                 StatusText = "本轮还在跑，等它跑完再改测试项";
                 return;
@@ -147,11 +144,11 @@ namespace TORNPISolution.ViewModels
 
             SaveConfig(quiet: true);
             OnPropertyChanged(nameof(SelectedItemsText));
-            // 勾一项就是改一次本轮清单：右边那几行跟着重建，当场能看到这一路会跑什么
+            // 勾一项就是改一次本轮清单
             RebuildItemRows();
         }
 
-        /// <summary>「单板配置」（通道 / 工位仪器）与「测试项」两扇窗开框前的闸门：跑着的时候不给改任何东西</summary>
+        /// <summary>「单板配置」</summary>
         public bool TryOpenConfig()
         {
             if (IsRunning)
@@ -337,7 +334,7 @@ namespace TORNPISolution.ViewModels
             _ => $"通道 {string.Join("、", _roundChannels)}",
         };
 
-        /// <summary>页头那一句：没开过时讲跑法，开跑后讲这一轮跑的是哪几路；单跑一路时不能念“八条通道共用同一组”，那句会让人怀疑其余几路没配好设备。</summary>
+        /// <summary>页头</summary>
         public string RoundStatusText => IsRunning
             ? _roundChannels.Count == 1
                 ? $"单通道测试中：{RoundScopeText}，其余几路本轮不跑"
@@ -428,7 +425,7 @@ namespace TORNPISolution.ViewModels
                 var targets = only?.ToList() ?? TargetChannels;
                 if (targets.Count == 0)
                 {
-                    // 条数从配置来，不写死“八条”：接几路报几路，改档后这句不会变成假话
+                    // 条数从配置来，不写死“八条”
                     StatusText = Channels.All(c => !c.Enabled)
                         ? $"本轮没有可跑的通道：{Channels.Count} 条通道都没接入整批（在菜单「配置→单板配置」的通道表里勾回来）"
                         : "本轮没有可跑的通道：卡片上的「本轮跑」全被取消了，勾上要跑的那几路再开始";
@@ -494,7 +491,7 @@ namespace TORNPISolution.ViewModels
         /// <summary>一个模块在本轮要跑的那几项</summary>
         private sealed record ModulePlan(TestModuleModel Module, IReadOnlyList<BoardTestItemKind> Kinds);
 
-        /// <summary>按固定顺序把勾选项分到模块上：执行端要这个顺序，界面建行要的也是它给出的项名；目录里没有这个模块（这类设备在仪器配置里全没启用）就跳过并记一句，不拖垮其余模块。</summary>
+        /// <summary>按固定顺序把勾选项分到模块上</summary>
         private List<ModulePlan> ComposePlan(IReadOnlyList<BoardTestItemKind> kinds)
         {
             var catalog = _moduleService.GetAllModules().Where(m => m.Category == ModuleCategory.Board).ToList();
@@ -553,7 +550,6 @@ namespace TORNPISolution.ViewModels
                     {
                         if (entry.Kinds.Any(k => definition.Name.StartsWith(k.ItemPrefix(), StringComparison.Ordinal)))
                         {
-                            // 照样建行：不建行这一项报上来的结果就没人接，界面只能看见 8 路红、不知道整批那项过没过
                             var batchRow = new TestItemViewModel(definition);
                             BatchItems.Add(batchRow);
                             // Card 位置空着：它的结论只上在整批那一栏，不算进任何一路的判定
@@ -575,7 +571,7 @@ namespace TORNPISolution.ViewModels
             OnPropertyChanged(nameof(HasBatchItems));
         }
 
-        /// <summary>不开轮也把清单摆出来：勾了哪几项、每条通道就跑哪几项，结论全是"未测试"；跑着的时候不动手，免得把已经上来的结果抹掉。</summary>
+        /// <summary>不开轮也把清单摆出来</summary>
         private void RebuildItemRows()
         {
             if (IsRunning) return;
@@ -717,7 +713,7 @@ namespace TORNPISolution.ViewModels
             RaiseRoundScopeChanged();
         }
 
-        /// <summary>本轮范围一变就同时刷这三句（页头与“这一路本轮不跑”那句都吃它）</summary>
+        /// <summary>本轮范围一变就同时刷这三句</summary>
         private void RaiseRoundScopeChanged()
         {
             OnPropertyChanged(nameof(RoundScopeText));
@@ -725,10 +721,9 @@ namespace TORNPISolution.ViewModels
             OnPropertyChanged(nameof(NotInRoundHint));
         }
 
-        /// <summary>「清空结果」：这一页回到没跑过的样子，但行要按当前勾选重新摆回去（撤了下方就又是一片空白）</summary>
+        /// <summary>「清空结果」</summary>
         private void ResetResults() => RebuildItemRows();
 
-        /// <summary>把行、结论、耗时、明细、整批栏全撤掉（新一轮开始前也走这里，所以不重建行）</summary>
         private void ClearResults()
         {
             _roundChannels = new List<int>();
@@ -749,7 +744,7 @@ namespace TORNPISolution.ViewModels
             RaiseRoundScopeChanged();
         }
 
-        /// <summary>三个数重算一遍（通道条上那一行绑的就是它们）</summary>
+        /// <summary>三个数重算一遍</summary>
         private void RecomputeSummary()
         {
             SuccessCount = Channels.Count(c => c.Success == true);
@@ -757,7 +752,7 @@ namespace TORNPISolution.ViewModels
             IdleCount = Channels.Count - SuccessCount - FailedCount;
         }
 
-        /// <summary>把动作排回 UI 线程：执行端在采集线程上报，界面必须自己回来</summary>
+        /// <summary>把动作排回 UI 线程：执行端在采集线程上报</summary>
         private static void OnUi(Action action)
         {
             var dispatcher = Application.Current?.Dispatcher;
@@ -765,7 +760,7 @@ namespace TORNPISolution.ViewModels
             else dispatcher.BeginInvoke(action);
         }
 
-        /// <summary>关窗口前调用：先请求停止，再泵消息等这一轮收尾（断掉设备连接）</summary>
+        /// <summary>关窗口前调用</summary>
         public void StopAndAwaitWrapUp(int timeoutMs = 10_000)
         {
             if (!IsRunning || _awaitingWrapUp) return;
@@ -798,7 +793,7 @@ namespace TORNPISolution.ViewModels
 
         // ==================== 通道落点说明与明细复制 ====================
 
-        /// <summary>读不到仪器配置时给一份空档：每行都会走“没有可对上的设备”那句，比抛出去把整页带倒好</summary>
+        /// <summary>读不到仪器配置时给一份空档</summary>
         private InstrumentConnectionConfig SafeLoadInstruments()
         {
             try
@@ -812,7 +807,7 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>算某一行的设备落点；整份配置由调用方传进来，逐路算时共用同一份。这份说明只念不改是有意的：设定电压与 RSSI 阈值是按台给的（一台综测仪四个通道共用一个设定值），从一条通道进去改会把同台的其余通道一起改掉，那种改法该在单板配置的「工位仪器」页里做。</summary>
+        /// <summary>算某一行的设备落点</summary>
         private static string DescribeChannelDevices(int channel, InstrumentConnectionConfig config)
         {
             var lines = new List<string>();
@@ -893,7 +888,7 @@ namespace TORNPISolution.ViewModels
                 }
             }
 
-            /// <summary>回退勾选用：不再触发一次保存，否则被拦下的那次改动又写回盘上。属性名必须手写——SetProperty 的 [CallerMemberName] 在这一行取到的是方法名 SetSelectedWithoutSave，通知发给个不存在的属性名，界面上的勾不会跟着变（数据对了、画面没对）。</summary>
+            /// <summary>回退勾选用</summary>
             public void SetSelectedWithoutSave(bool value) => SetProperty(ref _selected, value, nameof(Selected));
         }
     }

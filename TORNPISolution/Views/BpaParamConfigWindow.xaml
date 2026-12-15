@@ -170,7 +170,7 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="8,4">
 
-                        <!-- 方法 + 类型；选 Customized 时出现包络曲线图标，点击进 Oscillation Shape 配置（均为鲸扬 SDK 概念，康伟达固定 0x30 自定义臂袖带，隐藏） -->
+                        <!-- 方法 + 类型 -->
                         <StackPanel Orientation="Horizontal" Margin="0,6,0,0"
                                     Visibility="{Binding IsKangwenda, Converter={StaticResource KwVis}, ConverterParameter=invert}">
                             <TextBlock Text="方法" Style="{StaticResource Style.CfgLabel}"/>
@@ -196,7 +196,7 @@
                                        Style="{StaticResource Style.Hint}" Margin="8,0,0,0"/>
                         </StackPanel>
 
-                        <!-- Default 方法参数（选 Customized 时不可选；收缩/舒张压由血压默认值下拉填充） -->
+                        <!-- Default 方法参数 -->
                         <TextBlock Text="血压默认参数（Default 方法）" Style="{StaticResource Style.GroupTitle}"/>
                         <Border BorderBrush="{StaticResource Brush.Panel.Border}" BorderThickness="1"
                                 CornerRadius="4" Background="{StaticResource Brush.Panel.Background}" Padding="12"

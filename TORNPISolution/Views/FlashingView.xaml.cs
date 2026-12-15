@@ -51,7 +51,6 @@ namespace TORNPISolution.Views
 
         private void ScrollTraceToEnd()
         {
-            // 布局算完才有实际滚动范围，刚拿到快照就滚会滚不到最新一行
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 TraceScroll.ScrollToEnd();

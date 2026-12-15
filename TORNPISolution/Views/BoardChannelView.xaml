@@ -14,7 +14,6 @@
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
         <conv:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility"/>
 
-        <!-- Margin 四边各 3：横排八格要的是行列都留缝，原来那个「只留底部 5」是给竖排准备的 -->
         <Style x:Key="Style.BoardCard" TargetType="Border">
             <Setter Property="Background" Value="#F8FAFC"/>
             <Setter Property="BorderBrush" Value="{StaticResource Brush.Panel.Border}"/>
@@ -43,7 +42,6 @@
             </Style.Triggers>
         </Style>
 
-        <!-- 角标只在 HasResult 时出现，底色靠下面四个触发器命中；搬到无 HasResult 处会白字压浅底 -->
         <Style x:Key="Style.BoardBadge" TargetType="Border">
             <Setter Property="CornerRadius" Value="9"/>
             <Setter Property="Padding" Value="7,2"/>
@@ -69,10 +67,6 @@
             <Setter Property="Foreground" Value="White"/>
         </Style>
 
-        <!-- 下方详情头部的结论徽章：跟整机页同一位置那块用同一种画法（浅底 + 彩色粗字）。
-             这里不能沿用上面那个卡片角标：详情头部这块从开页起就一直在，Idle 时实心底取不到任何触发器，
-             白字压在 #E9EEF4 上就是隐形的。浅底配彩字则每个状态都读得出来。
-             底色吃 Brush.*.Light，与整机页那两处写死的 #E6F4EA / #FDECEC 本就是同一组值 -->
         <Style x:Key="Style.DetailBadge" TargetType="Border">
             <Setter Property="CornerRadius" Value="10"/>
             <Setter Property="Padding" Value="8,2"/>
@@ -106,16 +100,11 @@
             </Style.Triggers>
         </Style>
 
-        <!-- 通道条那一行的整批级项：结论配色直接用应用级那套（与明细表同一语义），只再紧凑一档（这一行要跟计数挤在一起） -->
         <Style x:Key="Style.BatchResult" TargetType="TextBlock" BasedOn="{StaticResource Style.ResultText}">
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="HorizontalAlignment" Value="Right"/>
         </Style>
 
-        <!-- 通道右键菜单写在模板里而不是取共用资源（八张卡共用一份 ContextMenu 时，它在两次右键之间要换宿主）；
-             菜单项走 code-behind：ContextMenu 不在卡片的视觉树里，靠 AncestorType 找页面 VM 会抓空，
-             而 PlacementTarget 的 DataContext 一定是被右键的那张卡。
-             这里只留“跑不跑”两件事；这一路的参数在菜单「配置 → 单板配置」的通道表里改，不再另开一扇单路小窗 -->
         <DataTemplate x:Key="Tpl.ChannelCard">
             <Border Style="{StaticResource Style.BoardCard}">
                 <Border.ContextMenu>
@@ -126,17 +115,14 @@
                                   ToolTip="停掉当前这一轮（单板的读码器、网关、综测仪是整批共用的，拆不出单独一路）"/>
                     </ContextMenu>
                 </Border.ContextMenu>
-                <!-- 内容居中成一组：格子按八等分约 170 宽，而“勾选框 + 通道号”只有 75 左右，
-                     左对齐时右半截全空，八格排一排看着就是八个空盒子。居中后留白左右对称，
-                     出结论时角标跟着整组走，也不会出现内容忽左忽右的跳动感 -->
+
                 <Grid HorizontalAlignment="Center">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <!-- 「本轮跑」：只决定当下这一轮跑不跑它，与「参与整批」（这条道接没接）是两件事，跟烧录页同一套双开关。
-                         跑起来不给改：本轮范围在开轮那一刻就定下来了，中途改勾会让界面与结果对不上 -->
+
                     <CheckBox Grid.Column="0" IsChecked="{Binding Selected, Mode=TwoWay}"
                               VerticalAlignment="Center" Margin="0,0,6,0"
                               ToolTip="本轮跑这一路（不影响这条道接没接）">
@@ -150,13 +136,10 @@
                             </Style>
                         </CheckBox.Style>
                     </CheckBox>
-                    <!-- 项名是固定格式“通道 N”，一般长不到需要截断；但 TextTrimming 得留着——
-                         中间列是 Auto，一旦格子被压窄（通道数改多、或 Columns 改大）导致整组摆不下，
-                         有它是个省略号，没它就是硬裁半个字 -->
+
                     <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="12" FontWeight="Bold"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                Foreground="{StaticResource Brush.Text.Main}"/>
-                    <!-- 角标只在落定后出现：没结论时卡片底色与下方表格已经说过状态 -->
                     <Border Grid.Column="2" Style="{StaticResource Style.BoardBadge}"
                             VerticalAlignment="Center"
                             Visibility="{Binding HasResult, Converter={StaticResource BoolToVisibility}}">
@@ -203,7 +186,6 @@
                             ToolTip="跑卡片上勾了「本轮跑」的那几路（跑哪几项在菜单「测试项」里勾）"/>
                 </StackPanel>
 
-                <!-- 这句得跟着本轮范围走：只跑一路时还念“八条通道共用同一组”，会把人引去怀疑其余几路是不是没配好设备 -->
                 <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource Style.SubText}"
                            TextWrapping="Wrap" Margin="0,8,0,0"
                            Text="{Binding RoundStatusText}"/>
@@ -230,8 +212,6 @@
 
                         <TextBlock Grid.Column="0" Text="测试通道" Style="{StaticResource Style.PanelTitle}"
                                    VerticalAlignment="Center"/>
-                        <!-- 只报三个数并各自上色：跑哪几项页头已经写了，这里再念一遍项名就是第三份重复。
-                             拆成三段而不是一句十二个字，是因为拼成一句在窄屏下必然被裁掉尾巴 -->
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="{Binding SuccessCount, StringFormat=通过 {0}}" FontSize="11"
                                        Foreground="{StaticResource Brush.Pass}"/>
@@ -241,9 +221,6 @@
                                        Foreground="{StaticResource Brush.NotTested}"/>
                         </StackPanel>
 
-                        <!-- 整批级项：判的是整批、一轮只有一个结论，跟选中哪一路无关，所以摆在讲“全部通道”的这一栏，
-                             不插进下方那一路的标题与表格之间（摆那里会被读成通道自己的结论）。
-                             目前没有这类项（重码那一项已按现场要求收掉），清单为空时这一栏不占位 -->
                         <ItemsControl Grid.Column="2" ItemsSource="{Binding BatchItems}" Margin="16,0,0,0"
                                       VerticalAlignment="Center"
                                       Visibility="{Binding HasBatchItems, Converter={StaticResource BoolToVisibility}}">
@@ -273,8 +250,7 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- 第二行：八格横排。一行八格在 1340 宽下每格约 160，摆得下 勾选框 + 通道号 + 结论角标；
-                         通道数配得更多时 UniformGrid 自动往下换行，不会把格子挤窄 -->
+   
                     <ListBox Margin="0,3,0,0" ItemsSource="{Binding Channels}"
                              SelectedItem="{Binding SelectedCard, Mode=TwoWay}"
                              ItemTemplate="{StaticResource Tpl.ChannelCard}"
@@ -291,15 +267,11 @@
                             <Style TargetType="ListBoxItem">
                                 <Setter Property="Padding" Value="0"/>
                                 <Setter Property="Margin" Value="0"/>
-                                <!-- 键盘焦点的点阵框要去掉：它是 Adorner 层画的，换了 ItemTemplate 也不会带走，
-                                     与下面那圈选中描边叠在一起就是两层边、而且圆角不一致，看着像边框画歪了。
-                                     这里不会丢信息：ListBox 的方向键走到哪张卡，选中也就在哪张，描边就是焦点指示 -->
                                 <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                 <Setter Property="Template">
                                     <Setter.Value>
                                         <ControlTemplate TargetType="ListBoxItem">
-                                            <!-- 选中只做描边：卡片底色讲的是这一路的结论，不能被选中色盖掉 -->
                                             <Border x:Name="Ring" BorderThickness="0" CornerRadius="8">
                                                 <ContentPresenter/>
                                             </Border>
@@ -352,11 +324,6 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- 明细表：直接拿整机页那张 DataGrid 的同一套外观（表头浅底粗体、行高 36、只留横向分隔线）。
-                         两页讲的是同一种东西（测试项 / 说明 / 规格 / 测试值 / 结果），没道理长得不一样。
-                         列比整机少两列：单板的四项都按 InstrumentText 上报（见 TestItemResult.OfText），
-                         “产品上报值”整列都是空值；波形单板也不上抛——摆两列永远空着只会让人以为设备没连上。
-                         留下的五列沿用整机页那 1.4 / 1.4 / 1.2 / 1 / 0.7 的星号比例，两页同一列的相对宽窄就一致 -->
                     <DataGrid Grid.Row="1" Margin="14,8,14,0"
                               ItemsSource="{Binding SelectedCard.Items}"
                               AutoGenerateColumns="False" IsReadOnly="True"
@@ -426,9 +393,6 @@
                         </DataGrid.Columns>
                     </DataGrid>
 
-                    <!-- 一行都没建出来有两种原因，必须分开说：
-                         点名了却没设备可对上是配置问题；压根没点名（只跑了别的一路）与配置无关。
-                         以前只判 Items.Count==0 合成一句，单跑一路时其余七路全在报“没有对上的设备”，白让人去翻仪器配置 -->
                     <TextBlock Grid.Row="1" Text="这一路没有可跑的项：勾的项在这条槽位上没有对上的设备（菜单「配置→单板配置」的工位仪器里把这类设备启用）"
                                TextWrapping="Wrap"
                                HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24,0">
@@ -461,9 +425,6 @@
                         </TextBlock.Style>
                     </TextBlock>
 
-                    <!-- 时间线：这一轮每一项的结论都落一行，出问题时现场要能看见值与规格。
-                         没跑过时这里一句都没有，空着就别占一条（看着跟一块废物一样）；
-                         两个条件任一不满足就收起，所以用“命中即隐藏”的触发器而不是把两个布尔相与 -->
                     <Expander Grid.Row="2" Margin="14,6,14,0" IsExpanded="False">
                         <Expander.Style>
                             <Style TargetType="Expander">

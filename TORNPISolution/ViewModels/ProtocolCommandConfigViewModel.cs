@@ -118,7 +118,7 @@ namespace TORNPISolution.ViewModels
         private string _description = string.Empty;
         public string Description { get => _description; set => SetProperty(ref _description, value); }
 
-        /// <summary>默认参数字节（HEX 文本如 "05 00"）；仅同码不同参的语义命令需要，留空 = 参数由代码给定</summary>
+        /// <summary>默认参数字节</summary>
         private string? _data;
         public string? Data { get => _data; set => SetProperty(ref _data, value); }
     }

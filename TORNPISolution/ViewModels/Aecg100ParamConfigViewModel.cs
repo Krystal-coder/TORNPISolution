@@ -49,13 +49,13 @@ namespace TORNPISolution.ViewModels
             { "Off", 0 }, { "50Hz", 1 }, { "60Hz", 2 }, { "100Hz", 3 }, { "120Hz", 4 }
         };
 
-        /// <summary>呼吸调制模式选项（AecgRespirationMode 位组合）</summary>
+        /// <summary>呼吸调制模式选项</summary>
         public Dictionary<string, int> RespirationModeOptions { get; } = new()
         {
             { "Off（关闭）", 0 }, { "基线调制", 1 }, { "幅度调制", 2 }, { "频率调制", 4 }, { "阻抗式呼吸", 128 }
         };
 
-        /// <summary>心率测试点文本（逗号分隔，双向绑定转换 List<int>）</summary>
+        /// <summary>心率测试点文本</summary>
         public string HeartRateTestPointsText
         {
             get => string.Join(",", Params.HeartRateTestPoints.Select(p => p.ToString()));
@@ -84,7 +84,7 @@ namespace TORNPISolution.ViewModels
                                   .Select(n => n!.Value)
                                   .Distinct()
                                   .ToList();
-                // 允许清空（不填即 A10 不生成项），所以本处不在 Count==0 时保留旧值
+                // 允许清空（不填即 A10 不生成项）
                 Params.Ecg009Amplitudes = tiers;
                 OnPropertyChanged(nameof(Ecg009AmplitudesText));
             }

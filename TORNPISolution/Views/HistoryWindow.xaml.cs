@@ -8,8 +8,7 @@ using TORNPISolution.ViewModels;
 namespace TORNPISolution.Views
 {
     /// <summary>
-    /// 历史数据窗口：左侧轮次列表 + 右侧两个页签（轮次明细 / 区间统计）+ 底部导出/刷新/关闭。
-    /// 交互全走绑定命令，代码隐藏只管窗口生命周期。
+    /// 历史数据窗口：左侧轮次列表 + 右侧两个页签（轮次明细 / 区间统计）+ 底部导出/刷新/关闭
     /// </summary>
     public partial class HistoryWindow : Window
     {

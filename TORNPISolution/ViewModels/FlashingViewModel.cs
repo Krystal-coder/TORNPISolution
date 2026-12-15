@@ -152,6 +152,31 @@ namespace TORNPISolution.ViewModels
             }
         }
 
+        /// <summary>富芮坤烧录方式：命令行工具（freqchip_flash_tool，逐路一个 COM、一个进程）</summary>
+        public bool IsFreqchipCommandLineMode
+        {
+            get => _config.Freqchip.Mode == FreqchipFlashMode.CommandLine;
+            set { if (value) SetFreqchipMode(FreqchipFlashMode.CommandLine); }
+        }
+
+        /// <summary>富芮坤烧录方式：一拖多通道烧录器（slq.exe，单 COM 控多通道）</summary>
+        public bool IsFreqchipBurnerMode
+        {
+            get => _config.Freqchip.Mode == FreqchipFlashMode.Burner;
+            set { if (value) SetFreqchipMode(FreqchipFlashMode.Burner); }
+        }
+
+        /// <summary>切换富芮坤烧录方式：改完刷新卡片上的主控串口标签并重算配置问题（配置对象同一份，XAML 直接绑 Config.Freqchip.*）。</summary>
+        private void SetFreqchipMode(FreqchipFlashMode mode)
+        {
+            if (_config.Freqchip.Mode == mode) return;
+            _config.Freqchip.Mode = mode;
+            OnPropertyChanged(nameof(IsFreqchipCommandLineMode));
+            OnPropertyChanged(nameof(IsFreqchipBurnerMode));
+            foreach (var card in Channels) card.RaiseFreqchipPortChanged();
+            ValidateConfig();
+        }
+
         /// <summary>把“显示条码框”同步到每张卡片：关掉条码校验时卡片上不出现输入框，不占地方</summary>
         private void ApplyBarcodeVisibility()
         {
@@ -244,6 +269,9 @@ namespace TORNPISolution.ViewModels
 
         public string[] EraseSizeOptions => EraseSizeChoices;
 
+        /// <summary>多通道烧录器的烧录核下拉（slq.exe --core）</summary>
+        public string[] SlqCoreOptions { get; } = { "m3", "dsp", "m32" };
+
         public int[] DataBitsOptions { get; } = { 7, 8 };
 
         public int[] StopBitsOptions { get; } = { 1, 2 };
@@ -263,6 +291,8 @@ namespace TORNPISolution.ViewModels
         {
             _config = _configService.Load();
             OnPropertyChanged(nameof(UseGoogolReset));
+            OnPropertyChanged(nameof(IsFreqchipCommandLineMode));
+            OnPropertyChanged(nameof(IsFreqchipBurnerMode));
             RefreshPorts();
 
             Channels.Clear();
@@ -270,7 +300,7 @@ namespace TORNPISolution.ViewModels
             _selectedCard = null;
             for (var i = 0; i < _config.Channels.Count; i++)
             {
-                var card = new FlashChannelCardViewModel(i + 1, _config.Channels[i]);
+                var card = new FlashChannelCardViewModel(i + 1, _config.Channels[i], _config);
                 card.SetPhases(JobPhases);
                 Channels.Add(card);
                 _cardsByChannel[card.Channel] = card;
@@ -378,7 +408,9 @@ namespace TORNPISolution.ViewModels
         public string ActionHintText => SelectedJob switch
         {
             FlashJob.WizProFlash => "只烧 SPI Flash",
-            FlashJob.FreqchipMcu => "只烧富芮坤；提示时按复位",
+            FlashJob.FreqchipMcu => Config.Freqchip.Mode == FreqchipFlashMode.Burner
+                ? "只烧富芮坤（多通道烧录器）"
+                : "只烧富芮坤；提示时按复位",
             _ => _config.EnablePhaseOverlap
                 ? $"All：两段并行，间隔 {Math.Clamp(_config.PhaseOverlapSeconds, 1, MaxOverlapSeconds)} 秒"
                 : "All：先整批 Flash，再整批富芮坤",
@@ -1099,14 +1131,15 @@ namespace TORNPISolution.ViewModels
             var phases = SelectedJob.ToPhases();
             var needWiz = phases.Contains(FlashAction.WizProFlash);
             var needFreq = phases.Contains(FlashAction.FreqchipMcu);
+            var burnerMode = Config.Freqchip.Mode == FreqchipFlashMode.Burner;
 
             // 串口按两颗芯片各查一道：重复占用与配了已经不存在的口，是现场最常见的两种错位
             CheckPortGroup(issues, "烧录器串口", needWiz, rows
                 .Select(c => (c.Channel, c.Title, Port: c.WizProPortName)), livePorts);
-            CheckPortGroup(issues, "主控烧录串口", needFreq, rows
+            CheckPortGroup(issues, "主控烧录串口", needFreq && !burnerMode, rows
                 .Select(c => (c.Channel, c.Title, Port: c.FreqchipPortName)), livePorts);
 
-            if (needWiz && needFreq && Config.EnablePhaseOverlap)
+            if (needWiz && needFreq && !burnerMode && Config.EnablePhaseOverlap)
             {
                 var overlappedPorts = rows
                     .SelectMany(c => new[]
@@ -1127,14 +1160,27 @@ namespace TORNPISolution.ViewModels
             // 本轮要跑的几个阶段都查：All 两段都要用，只查第一段会让第二段在卡片上报同一句路径错
             if (needFreq)
             {
-                // 逐路查工具与固件参数：只报第一个问题（路径这类全局错会在每路重复一遍，念着像八条路各有毛病）
-                foreach (var card in rows)
+                if (burnerMode)
                 {
-                    var problem = FreqchipFlasher.CheckArguments(Config.Freqchip, card.FreqchipPortName);
-                    if (problem == null) continue;
+                    // 多通道烧录器是单 COM 全局的：只校验一次工具/固件/串口，不看每路的 FreqchipPortName。
+                    // rows 为空（配置对话框里还没勾通道）时不把"没选通道"当配置错误；开烧前 targets 必不为空会再校验。
+                    if (rows.Count > 0)
+                    {
+                        var problem = SlqBurner.CheckArguments(Config.Freqchip.Slq, rows.Count);
+                        if (problem != null) issues.Add(problem);
+                    }
+                }
+                else
+                {
+                    // 逐路查工具与固件参数：只报第一个问题（路径这类全局错会在每路重复一遍，念着像八条路各有毛病）
+                    foreach (var card in rows)
+                    {
+                        var problem = FreqchipFlasher.CheckArguments(Config.Freqchip, card.FreqchipPortName);
+                        if (problem == null) continue;
 
-                    issues.Add($"{card.Title}：{problem}");
-                    break;
+                        issues.Add($"{card.Title}：{problem}");
+                        break;
+                    }
                 }
             }
 

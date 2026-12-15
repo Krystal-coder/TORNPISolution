@@ -38,7 +38,7 @@ namespace TORNPISolution.ViewModels
 
         // ==================== 区间统计 tab ====================
 
-        /// <summary>统计区间起始（默认最近 7 天；DatePicker 被清空即 null）</summary>
+        /// <summary>统计区间</summary>
         private DateTime? _statFrom = DateTime.Today.AddDays(-6);
         public DateTime? StatFrom
         {
@@ -50,7 +50,7 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>统计区间止点（闭区间：含当天全天）</summary>
+        /// <summary>统计区间止点</summary>
         private DateTime? _statTo = DateTime.Today;
         public DateTime? StatTo
         {
@@ -62,7 +62,7 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>工位筛选（空 = 全部；可选值来自列表数据，可手输）</summary>
+        /// <summary>工位筛选</summary>
         private string? _statStation;
         public string? StatStation
         {
@@ -74,7 +74,7 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>方案筛选（空 = 全部；可选值来自列表数据，可手输）</summary>
+        /// <summary>方案筛选</summary>
         private string? _statPlanName;
         public string? StatPlanName
         {
@@ -256,7 +256,7 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>导出选中轮的 PDF（补导旧轮次就靠它；文件覆盖同名，产线补打场景）</summary>
+        /// <summary>导出选中轮的 PDF</summary>
         private async Task ExportAsync()
         {
             var run = _selectedRun;
@@ -281,8 +281,7 @@ namespace TORNPISolution.ViewModels
 
         // ==================== 区间统计 ====================
 
-        /// <summary>筛选条件一变即让已加载的统计作废：界面表格与「导出统计」必须同源，
-        /// 否则改了条件不重新加载，屏幕是旧结果、PDF 是新筛选。清空后导出按钮随之禁用。</summary>
+        /// <summary>筛选条件</summary>
         private void InvalidateStat(string reason)
         {
             if (_rangeStat == null) return;   // 本来就没加载过：不动空态引导文案
@@ -377,7 +376,7 @@ namespace TORNPISolution.ViewModels
             };
         }
 
-        /// <summary>工位/方案候选从轮次列表去重（列表已收口 300 条，候选即最近出现值；ComboBox 可手输补全）</summary>
+        /// <summary>工位/方案候选从轮次列表去重</summary>
         private void RebuildStatOptions()
         {
             StationOptions.Clear();

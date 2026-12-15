@@ -6,9 +6,7 @@ using TORNPISolution.ViewModels;
 namespace TORNPISolution.Views
 {
     /// <summary>
-    /// 烧录配置对话框（菜单：配置 → 烧录配置）：只管两颗芯片的全局参数与串口探测；DataContext 直接用烧录页那份活配置对象，不另建副本。
-    /// 内存里改了不等于生效：编排每一轮自己读 flashing.json，必须点保存落盘；保存失败时窗口不关，错误原因显示在窗口下面那一行。
-    /// 未保存就关窗（✕ / 关闭 都一样）按盘上那份重建——开烧前会把内存里这份自动落盘，不退回则一次没点保存的误改会被下一轮固化成正式配置。
+    /// 烧录配置对话框（菜单：配置 → 烧录配置）
     /// </summary>
     public partial class FlashConfigWindow : Window
     {
@@ -32,7 +30,7 @@ namespace TORNPISolution.Views
             Close();
         }
 
-        /// <summary>重新载入：丢掉没保存的改动，按盘上那份重来</summary>
+        /// <summary>重新载入</summary>
         private void Reload_Click(object sender, RoutedEventArgs e) => ViewModel?.ReloadConfigFromDisk();
 
         private void Close_Click(object sender, RoutedEventArgs e) => Close();
@@ -50,6 +48,12 @@ namespace TORNPISolution.Views
 
         private void BrowseFreqchipFirmware_Click(object sender, RoutedEventArgs e)
             => Browse((TextBox)FreqchipFirmwareBox, "固件文件", "所有文件 (*.*)|*.*");
+
+        private void BrowseSlqTool_Click(object sender, RoutedEventArgs e)
+            => Browse((TextBox)SlqToolBox, "多通道烧录器工具 slq.exe", "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*");
+
+        private void BrowseSlqFirmware_Click(object sender, RoutedEventArgs e)
+            => Browse((TextBox)SlqFirmwareBox, "烧录器固件（--m3）", "固件 (*.bin)|*.bin|所有文件 (*.*)|*.*");
 
         private void BrowseWizProProjectDataTool_Click(object sender, RoutedEventArgs e)
             => Browse((TextBox)WizProProjectDataToolBox, "WizProXF_PlusX.exe", "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*");

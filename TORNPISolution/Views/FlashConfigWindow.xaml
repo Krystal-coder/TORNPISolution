@@ -31,7 +31,6 @@
             <Setter Property="Margin" Value="0,0,0,4"/>
         </Style>
 
-        <!-- 复选框：文字要能换行（"烧前先复位自检（回 WPGN …）"这种长句会被 CheckBox 切掉后半句） -->
         <Style x:Key="Style.CfgCheck" TargetType="CheckBox">
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
@@ -44,7 +43,6 @@
             </Setter>
         </Style>
 
-        <!-- 通道表里的串口下拉：口名可能已经掉了，给成可输，让人能直接改回来 -->
         <Style x:Key="Style.GridPort" TargetType="ComboBox">
             <Setter Property="Height" Value="28"/>
             <Setter Property="FontSize" Value="12"/>
@@ -52,7 +50,6 @@
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
 
-        <!-- 通道表头：与下面每一行写死同一组列宽，所以能正对上 -->
         <Style x:Key="Style.GridHead" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="Foreground" Value="{StaticResource Brush.Text.Sub}"/>
@@ -74,7 +71,6 @@
                        Text="「全局参数」两颗芯片共用，「通道配置」八条通道各走哪个口；改的就是烧录页那八张卡背后同一份配置，点保存才落盘。"/>
         </StackPanel>
 
-        <!-- Style.NavTabControl 的模板是左侧竖排页签，TabPanel 横排还是竖排看 TabStripPlacement，必须写 Left -->
         <TabControl Grid.Row="1" Style="{StaticResource Style.NavTabControl}" TabStripPlacement="Left"
                     ItemContainerStyle="{StaticResource Style.NavTabItem}">
 
@@ -171,83 +167,169 @@
                             </StackPanel>
                         </Border>
 
-                        <Border Style="{StaticResource Style.PanelCard}" Padding="22,16" Margin="0,16,0,0">
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- 页签：富芮坤主控烧录（二选一：命令行工具 / 多通道烧录器） -->
+            <TabItem Header="富芮坤烧录">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="10,2,4,10">
+                        <Border Style="{StaticResource Style.PanelCard}" Padding="22,16">
                             <StackPanel>
-                                <TextBlock Text="富芮坤主控烧录（命令行工具）"
-                                           Style="{StaticResource Style.GroupTitle}" Margin="0,0,0,4"/>
+                                <TextBlock Text="富芮坤主控烧录" Style="{StaticResource Style.GroupTitle}" Margin="0,0,0,4"/>
+                                <TextBlock Style="{StaticResource Style.HintWrap}" Margin="0,0,0,10"
+                                           Text="二选一：勾选哪一套就用哪一套，两套路径各自保存、切换不丢；本轮烧富芮坤时按这里启用的那套执行。"/>
 
-                                <TextBlock Text="工具与固件" Style="{StaticResource Style.SectionTitle}"/>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="18"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock Text="烧录工具 exe" Style="{StaticResource Style.CellLabel}"/>
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Right" Content="浏览" Style="{StaticResource Style.ToolButton}"
-                                                    Margin="8,0,0,0" Click="BrowseFreqchipTool_Click"/>
-                                            <TextBox x:Name="FreqchipToolBox" Style="{StaticResource Style.CfgBox}"
-                                                     Text="{Binding Config.Freqchip.ToolPath, UpdateSourceTrigger=PropertyChanged}"/>
-                                        </DockPanel>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2">
-                                        <TextBlock Text="固件文件" Style="{StaticResource Style.CellLabel}"/>
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Right" Content="浏览" Style="{StaticResource Style.ToolButton}"
-                                                    Margin="8,0,0,0" Click="BrowseFreqchipFirmware_Click"/>
-                                            <TextBox x:Name="FreqchipFirmwareBox" Style="{StaticResource Style.CfgBox}"
-                                                     Text="{Binding Config.Freqchip.FirmwarePath, UpdateSourceTrigger=PropertyChanged}"/>
-                                        </DockPanel>
-                                    </StackPanel>
-                                </Grid>
+                                <TextBlock Text="烧录方式（二选一，勾选启用）" Style="{StaticResource Style.SectionTitle}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <RadioButton GroupName="FreqchipMode" FontSize="13" Margin="0,0,24,0"
+                                                 VerticalContentAlignment="Center"
+                                                 IsChecked="{Binding IsFreqchipCommandLineMode}"
+                                                 Content="命令行工具（freqchip_flash_tool，逐路一个 COM）"/>
+                                    <RadioButton GroupName="FreqchipMode" FontSize="13"
+                                                 VerticalContentAlignment="Center"
+                                                 IsChecked="{Binding IsFreqchipBurnerMode}"
+                                                 Content="多通道烧录器（slq.exe，一拖8 单 COM）"/>
+                                </StackPanel>
 
-                                <TextBlock Text="芯片、超时与串口" Style="{StaticResource Style.SectionTitle}"/>
-                                <UniformGrid Columns="4">
-                                    <StackPanel Margin="0,0,18,0">
-                                        <TextBlock Text="芯片系列" Style="{StaticResource Style.CellLabel}"/>
-                                        <ComboBox Height="30" VerticalContentAlignment="Center"
-                                                  ItemsSource="{Binding ChipOptions}"
-                                                  DisplayMemberPath="Label" SelectedValuePath="Value"
-                                                  SelectedValue="{Binding Config.Freqchip.Chip}"/>
-                                    </StackPanel>
-                                    <StackPanel Margin="0,0,18,0">
-                                        <TextBlock Text="擦除范围" Style="{StaticResource Style.CellLabel}"/>
-                                        <ComboBox Height="30" VerticalContentAlignment="Center" IsEditable="True"
-                                                  ItemsSource="{Binding EraseSizeOptions}"
-                                                  Text="{Binding Config.Freqchip.EraseSize, UpdateSourceTrigger=PropertyChanged}"/>
-                                    </StackPanel>
-                                    <StackPanel Margin="0,0,18,0">
-                                        <TextBlock Text="握手超时s" Style="{StaticResource Style.CellLabel}"/>
-                                        <TextBox Style="{StaticResource Style.CfgBox}"
-                                                 Text="{Binding Config.Freqchip.HandshakeTimeoutSeconds, Converter={StaticResource Num}}"/>
-                                    </StackPanel>
-                                    <StackPanel>
-                                        <TextBlock Text="波特率" Style="{StaticResource Style.CellLabel}"/>
-                                        <TextBox Style="{StaticResource Style.CfgBox}"
-                                                 Text="{Binding Config.Freqchip.BaudRate, Converter={StaticResource Num}}"/>
-                                    </StackPanel>
-                                </UniformGrid>
+                                <!-- 方式 A：命令行工具（逐路一个 COM 一个进程） -->
+                                <StackPanel Visibility="{Binding IsFreqchipCommandLineMode, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="工具与固件" Style="{StaticResource Style.SectionTitle}"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="18"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="烧录工具 exe" Style="{StaticResource Style.CellLabel}"/>
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Content="浏览" Style="{StaticResource Style.ToolButton}"
+                                                        Margin="8,0,0,0" Click="BrowseFreqchipTool_Click"/>
+                                                <TextBox x:Name="FreqchipToolBox" Style="{StaticResource Style.CfgBox}"
+                                                         Text="{Binding Config.Freqchip.ToolPath, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="固件文件" Style="{StaticResource Style.CellLabel}"/>
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Content="浏览" Style="{StaticResource Style.ToolButton}"
+                                                        Margin="8,0,0,0" Click="BrowseFreqchipFirmware_Click"/>
+                                                <TextBox x:Name="FreqchipFirmwareBox" Style="{StaticResource Style.CfgBox}"
+                                                         Text="{Binding Config.Freqchip.FirmwarePath, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Grid>
 
-                                <Grid Margin="0,14,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="220"/>
-                                        <ColumnDefinition Width="220"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Margin="0,0,18,0">
-                                        <TextBlock Text="整轮超时ms" Style="{StaticResource Style.CellLabel}"/>
-                                        <TextBox Style="{StaticResource Style.CfgBox}"
-                                                 Text="{Binding Config.Freqchip.ProcessTimeoutMs, Converter={StaticResource Num}}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,18,0">
-                                        <TextBlock Style="{StaticResource Style.HintWrap}" Margin="0,0,0,4"
-                                                   Text="握手超时就是留给操作人员按复位键的窗口，逐路手按时别设太小；30xx 系列波特率上限 460800"/>
-                                        <TextBlock Style="{StaticResource Style.HintWrap}"
-                                                   Text="整轮超时是工具卡住不退出时的兜底：到点杀进程并按失败记这一路"/>
-                                    </StackPanel>
-                                </Grid>
+                                    <TextBlock Text="芯片、超时与串口" Style="{StaticResource Style.SectionTitle}"/>
+                                    <UniformGrid Columns="4">
+                                        <StackPanel Margin="0,0,18,0">
+                                            <TextBlock Text="芯片系列" Style="{StaticResource Style.CellLabel}"/>
+                                            <ComboBox Height="30" VerticalContentAlignment="Center"
+                                                      ItemsSource="{Binding ChipOptions}"
+                                                      DisplayMemberPath="Label" SelectedValuePath="Value"
+                                                      SelectedValue="{Binding Config.Freqchip.Chip}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,18,0">
+                                            <TextBlock Text="擦除范围" Style="{StaticResource Style.CellLabel}"/>
+                                            <ComboBox Height="30" VerticalContentAlignment="Center" IsEditable="True"
+                                                      ItemsSource="{Binding EraseSizeOptions}"
+                                                      Text="{Binding Config.Freqchip.EraseSize, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,18,0">
+                                            <TextBlock Text="握手超时s" Style="{StaticResource Style.CellLabel}"/>
+                                            <TextBox Style="{StaticResource Style.CfgBox}"
+                                                     Text="{Binding Config.Freqchip.HandshakeTimeoutSeconds, Converter={StaticResource Num}}"/>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="波特率" Style="{StaticResource Style.CellLabel}"/>
+                                            <TextBox Style="{StaticResource Style.CfgBox}"
+                                                     Text="{Binding Config.Freqchip.BaudRate, Converter={StaticResource Num}}"/>
+                                        </StackPanel>
+                                    </UniformGrid>
+
+                                    <Grid Margin="0,14,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="220"/>
+                                            <ColumnDefinition Width="220"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                                            <TextBlock Text="整轮超时ms" Style="{StaticResource Style.CellLabel}"/>
+                                            <TextBox Style="{StaticResource Style.CfgBox}"
+                                                     Text="{Binding Config.Freqchip.ProcessTimeoutMs, Converter={StaticResource Num}}"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,18,0">
+                                            <TextBlock Style="{StaticResource Style.HintWrap}" Margin="0,0,0,4"
+                                                       Text="握手超时就是留给操作人员按复位键的窗口，逐路手按时别设太小；30xx 系列波特率上限 460800"/>
+                                            <TextBlock Style="{StaticResource Style.HintWrap}"
+                                                       Text="整轮超时是工具卡住不退出时的兜底：到点杀进程并按失败记这一路"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- 方式 B：多通道烧录器（slq.exe，单 COM 控多通道） -->
+                                <StackPanel Visibility="{Binding IsFreqchipBurnerMode, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="工具与固件" Style="{StaticResource Style.SectionTitle}"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="18"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="烧录器工具 slq.exe" Style="{StaticResource Style.CellLabel}"/>
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Content="浏览" Style="{StaticResource Style.ToolButton}"
+                                                        Margin="8,0,0,0" Click="BrowseSlqTool_Click"/>
+                                                <TextBox x:Name="SlqToolBox" Style="{StaticResource Style.CfgBox}"
+                                                         Text="{Binding Config.Freqchip.Slq.ToolPath, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="固件文件（--m3）" Style="{StaticResource Style.CellLabel}"/>
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Content="浏览" Style="{StaticResource Style.ToolButton}"
+                                                        Margin="8,0,0,0" Click="BrowseSlqFirmware_Click"/>
+                                                <TextBox x:Name="SlqFirmwareBox" Style="{StaticResource Style.CfgBox}"
+                                                         Text="{Binding Config.Freqchip.Slq.FirmwarePath, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock Text="串口、核与超时" Style="{StaticResource Style.SectionTitle}"/>
+                                    <UniformGrid Columns="4">
+                                        <StackPanel Margin="0,0,18,0">
+                                            <TextBlock Text="烧录器串口" Style="{StaticResource Style.CellLabel}"/>
+                                            <ComboBox Height="30" VerticalContentAlignment="Center" IsEditable="True"
+                                                      ItemsSource="{Binding AvailablePorts}"
+                                                      Text="{Binding Config.Freqchip.Slq.PortName, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,18,0">
+                                            <TextBlock Text="波特率" Style="{StaticResource Style.CellLabel}"/>
+                                            <TextBox Style="{StaticResource Style.CfgBox}"
+                                                     Text="{Binding Config.Freqchip.Slq.BaudRate, Converter={StaticResource Num}}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,18,0">
+                                            <TextBlock Text="烧录核" Style="{StaticResource Style.CellLabel}"/>
+                                            <ComboBox Height="30" VerticalContentAlignment="Center" IsEditable="True"
+                                                      ItemsSource="{Binding SlqCoreOptions}"
+                                                      Text="{Binding Config.Freqchip.Slq.Core, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="整轮超时s" Style="{StaticResource Style.CellLabel}"/>
+                                            <TextBox Style="{StaticResource Style.CfgBox}"
+                                                     Text="{Binding Config.Freqchip.Slq.BurnTimeoutSeconds, Converter={StaticResource Num}}"/>
+                                        </StackPanel>
+                                    </UniformGrid>
+
+                                    <CheckBox Style="{StaticResource Style.CfgCheck}" Margin="0,12,0,0"
+                                              IsChecked="{Binding Config.Freqchip.Slq.ImportBeforeBurn}"
+                                              Content="烧前先导入固件（--import --m3，CRC 相同自动跳过）"/>
+                                    <TextBlock Style="{StaticResource Style.HintWrap}" Margin="0,8,0,0"
+                                               Text="一个 COM 控全部通道：起一条 slq.exe burn 按勾选通道批量烧（握手→导入→擦写→校验）。通道号即 Site，只勾实际接板的通道，空通道会很快判失败；slq.exe 与 setting.ini 同目录，串口同一时间只能被一个程序占用。"/>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -282,7 +364,7 @@
                                     <TextBlock Grid.Column="0" Text="通道" Style="{StaticResource Style.GridHead}"/>
                                     <TextBlock Grid.Column="1" Text="位号" Style="{StaticResource Style.GridHead}"/>
                                     <TextBlock Grid.Column="2" Text="烧录器串口（SPI Flash）" Style="{StaticResource Style.GridHead}" Margin="0,0,10,0"/>
-                                    <TextBlock Grid.Column="3" Text="主控串口（富芮坤）" Style="{StaticResource Style.GridHead}" Margin="0,0,10,0"/>
+                                    <TextBlock Grid.Column="3" Text="主控串口（富芮坤·命令行）" Style="{StaticResource Style.GridHead}" Margin="0,0,10,0"/>
                                 </Grid>
                             </Border>
 
@@ -310,6 +392,7 @@
                                                               ItemsSource="{Binding DataContext.AvailablePorts, RelativeSource={RelativeSource AncestorType=Window}}"
                                                               Text="{Binding WizProPortName, UpdateSourceTrigger=PropertyChanged}"/>
                                                     <ComboBox Grid.Column="3" Style="{StaticResource Style.GridPort}" Margin="0,0,10,0"
+                                                              IsEnabled="{Binding DataContext.IsFreqchipCommandLineMode, RelativeSource={RelativeSource AncestorType=Window}}"
                                                               ItemsSource="{Binding DataContext.AvailablePorts, RelativeSource={RelativeSource AncestorType=Window}}"
                                                               Text="{Binding FreqchipPortName, UpdateSourceTrigger=PropertyChanged}"/>
                                                 </Grid>

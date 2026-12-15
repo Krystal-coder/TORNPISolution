@@ -12,8 +12,7 @@ using TORNPISolution.Share.Models;
 namespace TORNPISolution.ViewModels
 {
     /// <summary>
-    /// ECG 波形采集页：与整机测试、加速度充电检查共用被测产品串口，收 0x8D 成对帧（ADC 码值 + 电压码值）双路画波形。
-    /// 只做采集、观察与 CSV 导出，不产测试项、不进方案；内存留 60 分钟，超出按最旧 10 分钟块滚动落盘。
+    /// ECG 波形采集页：与整机测试、加速度充电检查共用被测产品串口，收 0x8D 成对帧（ADC 码值 + 电压码值）双路画波形
     /// </summary>
     public class EcgCaptureViewModel : ViewModelBase
     {
@@ -103,7 +102,7 @@ namespace TORNPISolution.ViewModels
             private set => SetProperty(ref _hintText, value);
         }
 
-        /// <summary>这个 COM 口是否还归这一路：主窗口的互斥闸门看它</summary>
+        /// <summary>这个 COM 口是否还归这一路</summary>
         public bool IsPortBusy => _service.IsPortBusy;
 
         public bool IsCapturing => _service.IsCapturing;
@@ -151,7 +150,7 @@ namespace TORNPISolution.ViewModels
             _log.Info($"ECG 区间统计（{channel.Title}）：{count} 点，最大 {max}，最小 {min}，平均 {sum / count}");
         }
 
-        /// <summary>鼠标十字标读数：横轴邻域内按二维像素距离取最近点，避免只按横向最近读到离波形很远的值</summary>
+        /// <summary>鼠标十字标读数</summary>
         public void UpdateCursor(EcgTraceChannel channel, double x, double y, double pxPerX, double pxPerY, double xTol)
         {
             var (start, end) = channel.RangeOf(_raw, _firstIndex, x - xTol, x + xTol);
@@ -456,7 +455,7 @@ namespace TORNPISolution.ViewModels
 
         private void RefreshState()
         {
-            // 采集起来就按周期补数据，停下来且队列排空才收定时器：读线程不碰 DispatcherTimer
+            // 采集起来就按周期补数据
             if (_service.IsCapturing) _drainTimer.Start();
 
             OnPropertyChanged(nameof(PortText));

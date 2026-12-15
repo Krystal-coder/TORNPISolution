@@ -72,14 +72,14 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>这一路落在哪几台设备上：只读，由页 VM 按仪器配置算好填进来（配置页的通道表逐行念它）</summary>
+        /// <summary>只读，由页 VM 按仪器配置</summary>
         public string DeviceText
         {
             get => _deviceText;
             set => SetProperty(ref _deviceText, value);
         }
 
-        /// <summary>这一路在不在本轮点名的范围里（右键单跑一路时其余几路就不在）：只决下方详情区那句空态提示怎么说（“没点名”与“点名了但没可对上的设备”是两回事），不参与卡片配色。</summary>
+        /// <summary>本轮点名的范围里</summary>
         public bool InRound
         {
             get => _inRound;
@@ -141,7 +141,7 @@ namespace TORNPISolution.ViewModels
         /// <summary>这一路有没有往来明细：没跑过时一句都没有，那条折叠框就不该占着位置</summary>
         public bool HasTrace => _trace.Count > 0;
 
-        /// <summary>卡片配色语义：灰只讲这一路本轮不跑（这条道没接，或卡片上「本轮跑」被取消了）</summary>
+        /// <summary>卡片配色</summary>
         public ChannelVisual Visual => Success switch
         {
             true => ChannelVisual.Success,
@@ -163,7 +163,7 @@ namespace TORNPISolution.ViewModels
             AddTrace($"{Items.Count} 项开始");
         }
 
-        /// <summary>这一路没参与本轮（或已退回未开跑）：卡片留白并说清是没参与而不是没测出来，不标假 PASS；耗时一并抹掉，否则上一轮的秒数挂在重新建好的行旁边会让人以为这一轮已经跑过。</summary>
+        /// <summary>这一路没参与本轮</summary>
         public void MarkIdle()
         {
             IsBusy = false;

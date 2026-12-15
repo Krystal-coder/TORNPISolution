@@ -42,7 +42,6 @@
             </Style.Triggers>
         </Style>
 
-        <!-- 模块级徽章：绑 ModuleDetail.Verdict，与顶部徽章同口径，因绑定路径不同另建一对 -->
         <Style x:Key="Style.HistoryModuleBadge" TargetType="Border">
             <Setter Property="CornerRadius" Value="4"/>
             <Setter Property="Padding" Value="8,1"/>
@@ -70,7 +69,6 @@
             </Style.Triggers>
         </Style>
 
-        <!-- 测试项判定文本（PASS / FAIL / 未测 / 统计，统计=只展示项不着色强调） -->
         <Style x:Key="Style.HistoryItemResult" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -261,7 +259,7 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
 
-                        <!-- 加载态：查询在后台线程跑，这几秒列表是空的 -->
+                        <!-- 加载态 -->
                         <TextBlock Text="正在加载…" FontSize="12"
                                    Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -325,7 +323,7 @@
                             </Style>
                         </StackPanel.Style>
 
-                        <!-- 轮次头信息：DataContext 绑到 Detail，内部用裸属性路径，徽章触发器才认得出 VerdictText -->
+                        <!-- 轮次头信息 -->
                         <Border Style="{StaticResource Style.PanelCard}" Padding="0" Margin="0,0,0,10"
                                 DataContext="{Binding Detail}">
                             <StackPanel>
@@ -382,7 +380,7 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- 模块章节：一个模块一节，章节数随方案变 -->
+                        <!-- 模块章节 -->
                         <ItemsControl ItemsSource="{Binding Modules}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>

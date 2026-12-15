@@ -8,9 +8,7 @@ using TORNPISolution.ViewModels;
 namespace TORNPISolution.Views
 {
     /// <summary>
-    /// 波形面板：一路通道的绘图区与覆盖层（框选矩形、十字标）。轴设置与统计文案绑在 EcgTraceChannel 上，
-    /// 采样与算法都在页面的同一份缓冲里，所以 ADC 与电压两路各自实例化一个本控件即可，不再有第二套鼠标处理。
-    /// 覆盖层按数据坐标钉住（绝对采样序号），窗口滚动时矩形和十字标跟着走，不是钉在像素上。
+    /// 波形面板
     /// </summary>
     public partial class EcgTracePanel : UserControl
     {
