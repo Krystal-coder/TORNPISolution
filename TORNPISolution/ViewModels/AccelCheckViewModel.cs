@@ -78,6 +78,7 @@ namespace TORNPISolution.ViewModels
             RollResetZoomCommand = new RelayCommand(RollResetZoom);
             RollFollowCommand = new RelayCommand(RollFollowLatest);
             ClearRollCurveCommand = new RelayCommand(ClearRollCurve);
+            ChartMaximizeCommand = new RelayCommand(ToggleChartMaximize);
 
             RollXAxes = new[] { BuildRollAxis("时间 (mm:ss)", 1, FormatClock) };
             // 纵轴最小步长 2°：Roll 是十几度的量，1° 一格会把网格铺满、标签挤成一片
@@ -248,13 +249,15 @@ namespace TORNPISolution.ViewModels
                 return;
             }
 
-            var angle = AccelAngleJudge.ParseTagAngle(tag);
+            var dual = AccelAngleJudge.ParseDualNominal(tag);
             var taught = _service.Taught;
             HintText = taught != null
                 ? $"标签已切到「{tag}」，本档沿用已示教的名义角 Roll {taught.Roll:F2}° / Pitch {taught.Pitch:F2}°，另起一段（段内序号从 1）"
-                : angle == null
-                    ? $"标签「{tag}」里读不到角度数字，本档不会标红（只照常存文件）——想按实测置零就点「本姿态置零」"
-                    : $"姿态标签已切到「{tag}」（名义角 {angle}°），另起一段（段内序号从 1）";
+                : !AccelAngleJudge.HasNominal(tag)
+                    ? $"标签「{tag}」里读不到角度（写成 R60 P0 或 60° 都行），本档不会标红（只照常存文件）——想按实测置零就点「本姿态置零」"
+                    : dual != null
+                        ? $"姿态标签已切到「{tag}」（名义角 Roll {dual.Roll?.ToString("0.#") ?? "—"}° / Pitch {dual.Pitch?.ToString("0.#") ?? "—"}°），另起一段（段内序号从 1）"
+                        : $"姿态标签已切到「{tag}」（单角 {AccelAngleJudge.ParseTagAngle(tag)}°，按实测更接近的轴兜底、另一轴 0°），另起一段（段内序号从 1）";
             RejudgeRows();
             RefreshState();
         }
@@ -265,8 +268,8 @@ namespace TORNPISolution.ViewModels
             if (_service.Taught != null)
             {
                 _service.ClearTeach();
-                var textAngle = AccelAngleJudge.ParseTagAngle(AngleTag);
-                HintText = textAngle == null
+                var hasAngle = AccelAngleJudge.HasNominal(AngleTag);
+                HintText = !hasAngle
                     ? $"已撤销「{AngleTag}」的置零；这个标签里读不到角度，本档不再标红"
                     : $"已撤销「{AngleTag}」的置零，回到{JudgementCaption(_service.ToleranceDegrees)}的口径";
             }
@@ -293,7 +296,7 @@ namespace TORNPISolution.ViewModels
             {
                 AccelAngleJudge.AxisBoth => _service.Taught != null
                     ? $"Roll 与 Pitch 各自比示教角，任一超过 {tolerance:0.#}° 标红"
-                    : $"标签名义角分给实测更接近它的那轴、另一轴按 0° 判，任一超过 {tolerance:0.#}° 标红（两轴都想按实测判就先「本姿态置零」）",
+                    : $"按标签 R/P 名义角两轴各自比，任一超过 {tolerance:0.#}° 标红（旧单角标签另一轴按 0° 兜底；两轴都想按实测判就先「本姿态置零」）",
                 _ => _service.Taught != null
                     ? $"只比 {CompareAxis} 与示教角，相差超过 {tolerance:0.#}° 标红"
                     : $"只比 {CompareAxis} 与标签名义角，相差超过 {tolerance:0.#}° 标红"
@@ -410,6 +413,18 @@ namespace TORNPISolution.ViewModels
 
         public string ChartButtonText => IsChartVisible ? "收起曲线" : "Roll 曲线";
 
+        private bool _isChartMaximized;
+
+        /// <summary>曲线是否已最大化（铺满整页看波形）；收起曲线时自动复位</summary>
+        public bool IsChartMaximized
+        {
+            get => _isChartMaximized;
+            private set => SetProperty(ref _isChartMaximized, value);
+        }
+
+        /// <summary>最大化按钮文案：展开时显示「最大化」，已最大化时显示「还原」</summary>
+        public string ChartMaximizeText => IsChartMaximized ? "还原" : "最大化";
+
         /// <summary>图例：一个姿态标签一项，勾掉就不画它名下的段</summary>
         public ObservableCollection<AccelRollLegendItem> RollLegend { get; } = new();
 
@@ -464,10 +479,20 @@ namespace TORNPISolution.ViewModels
         /// <summary>清空曲线：连同缓冲与图例一起撤掉，落盘文件不受影响，新采样从空白重画</summary>
         public ICommand ClearRollCurveCommand { get; }
 
+        /// <summary>最大化 / 还原曲线：把曲线铺满整页看波形</summary>
+        public ICommand ChartMaximizeCommand { get; }
+
         private void ToggleChart()
         {
             IsChartVisible = !IsChartVisible;
             OnPropertyChanged(nameof(ChartButtonText));
+
+            // 收起曲线时顺带退出最大化，避免下次展开还停在铺满态
+            if (!IsChartVisible && IsChartMaximized)
+            {
+                IsChartMaximized = false;
+                OnPropertyChanged(nameof(ChartMaximizeText));
+            }
 
             if (IsChartVisible) RebuildRollChart();
             else
@@ -475,6 +500,14 @@ namespace TORNPISolution.ViewModels
                 _rollLinesById.Clear();
                 RollSeries = Array.Empty<ISeries>();
             }
+        }
+
+        /// <summary>曲线最大化/还原（仅展开状态下有效）</summary>
+        private void ToggleChartMaximize()
+        {
+            if (!IsChartVisible) return;
+            IsChartMaximized = !IsChartMaximized;
+            OnPropertyChanged(nameof(ChartMaximizeText));
         }
 
         /// <summary>按当前勾选重画一遍：段数就是切过的标签次数（一档一条线），整表重建比逐条增量维护不易错位</summary>
@@ -935,7 +968,7 @@ namespace TORNPISolution.ViewModels
         public AccelCheckRow(AccelCheckRecord record)
         {
             _record = record;
-            _isExceeded = record.Exceeded;
+            _isExceeded = record.Failed;
         }
 
         private AccelCheckRecord _record;
@@ -951,11 +984,24 @@ namespace TORNPISolution.ViewModels
         public string RollText => Record.Sample.RollDegrees.ToString("F2");
         public string PitchText => Record.Sample.PitchDegrees.ToString("F2");
         public string ResultantText => Record.ResultantG.ToString("F4");
-        /// <summary>本条口径那一轴的实测角：两轴都判时它可能是 Roll 也可能是 Pitch（取偏差大的那一轴）</summary>
-        public string CompareText => Record.CompareAngle.ToString("F2");
-        public string DeviationText => Record.Deviation?.ToString("F2") ?? "—";
+        /// <summary>Roll 轴偏差：实测与本档 Roll 名义角的大小差；没有名义角时显 —</summary>
+        public string RollDeviationText => Record.RollDeviation?.ToString("F2") ?? "—";
+        /// <summary>Pitch 轴偏差：实测与本档 Pitch 名义角的大小差；没有名义角时显 —</summary>
+        public string PitchDeviationText => Record.PitchDeviation?.ToString("F2") ?? "—";
         public string TimeText => Record.Sample.ReceivedAt.ToString("HH:mm:ss.fff");
-        public string VerdictText => Record.TagAngle == null ? "未比对" : (Record.Exceeded ? "超限" : "合格");
+        /// <summary>判定：合格 / 超限(Roll) / 超限(Pitch) / 超限(双轴) / 未比对</summary>
+        public string VerdictText
+        {
+            get
+            {
+                var record = Record;
+                if (record.Invalid) return "无效(合矢量)";
+                if (record.NotJudged) return "未比对";
+                if (!record.Exceeded) return "合格";
+                if (record.RollExceeded && record.PitchExceeded) return "超限(双轴)";
+                return record.RollExceeded ? "超限(Roll)" : "超限(Pitch)";
+            }
+        }
 
         private bool _isExceeded;
 
@@ -970,7 +1016,7 @@ namespace TORNPISolution.ViewModels
         public void Apply(AccelCheckRecord record)
         {
             _record = record;
-            IsExceeded = record.Exceeded;
+            IsExceeded = record.Failed;
 
             OnPropertyChanged(nameof(Seq));
             OnPropertyChanged(nameof(AngleTag));
@@ -980,8 +1026,8 @@ namespace TORNPISolution.ViewModels
             OnPropertyChanged(nameof(RollText));
             OnPropertyChanged(nameof(PitchText));
             OnPropertyChanged(nameof(ResultantText));
-            OnPropertyChanged(nameof(CompareText));
-            OnPropertyChanged(nameof(DeviationText));
+            OnPropertyChanged(nameof(RollDeviationText));
+            OnPropertyChanged(nameof(PitchDeviationText));
             OnPropertyChanged(nameof(TimeText));
             OnPropertyChanged(nameof(VerdictText));
         }

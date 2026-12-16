@@ -43,16 +43,41 @@ namespace TORNPISolution.Views
             ApplyChartRowHeight();
         }
 
-        /// <summary>曲线行高</summary>
+        /// <summary>曲线行高 / 最大化布局：展开时行高占星、折叠时收成 0</summary>
         private void OnChartToggled(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(AccelCheckViewModel.IsChartVisible)) ApplyChartRowHeight();
+            if (e.PropertyName == nameof(AccelCheckViewModel.IsChartVisible)
+                || e.PropertyName == nameof(AccelCheckViewModel.IsChartMaximized))
+            {
+                ApplyChartRowHeight();
+                ApplyChartMaximized();
+            }
         }
 
         private void ApplyChartRowHeight()
             => ChartRow.Height = _viewModel?.IsChartVisible == true
                 ? new GridLength(1, GridUnitType.Star)
                 : GridLength.Auto;
+
+        /// <summary>最大化时把曲线卡片抬到整页（跨满 5 行并置顶），还原时放回第 4 行</summary>
+        private void ApplyChartMaximized()
+        {
+            var maximized = _viewModel?.IsChartVisible == true && _viewModel?.IsChartMaximized == true;
+            if (maximized)
+            {
+                Grid.SetRow(ChartCard, 0);
+                Grid.SetRowSpan(ChartCard, 5);
+                Panel.SetZIndex(ChartCard, 100);
+                ChartCard.Margin = new Thickness(0);
+            }
+            else
+            {
+                Grid.SetRow(ChartCard, 3);
+                Grid.SetRowSpan(ChartCard, 1);
+                Panel.SetZIndex(ChartCard, 0);
+                ChartCard.Margin = new Thickness(0, 8, 0, 0);
+            }
+        }
 
         private void OnGridScrollChanged(object sender, ScrollChangedEventArgs e)
         {

@@ -101,17 +101,14 @@
 
         <!-- 工况条 -->
         <Border Grid.Row="1" Style="{StaticResource Style.PanelCard}" Margin="0,8,0,0" Padding="14,10">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <WrapPanel Grid.Column="0">
+            <!-- 整条参数栏固定一行：放不下就出横向滚动条，绝不把任何一组挤到第二行 -->
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
                     <StackPanel Margin="0,0,12,0"
-                                ToolTip="写进采样文件的设置角度；名义角优先取「本姿态置零」的示教值，没示教时用标签文本里的角度">
+                                ToolTip="写进采样文件的设置角度，同时提供名义角。直白写法：横滚60 俯仰0（也认 R60 P0 / Roll60 Pitch0），只写一轴则另一轴不判；纯数字旧标签按实测更接近的轴兜底、另一轴 0°。名义角仍优先取「本姿态置零」的示教值">
                         <TextBlock Text="姿态标签" Style="{StaticResource Style.FieldLabel}"/>
                         <StackPanel Orientation="Horizontal">
-                            <TextBox Width="120" Style="{StaticResource Style.CfgBox}" Text="{Binding AngleTag, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBox Width="110" Style="{StaticResource Style.CfgBox}" Text="{Binding AngleTag, UpdateSourceTrigger=PropertyChanged}"/>
                             <Button Content="切换" Command="{Binding ChangeAngleTagCommand}"
                                     Style="{StaticResource Style.BarButton}"
                                     ToolTip="标签文字变了才另起一段；文字没变时再点一次仍接在这一段里，不会把曲线劈成两段"/>
@@ -124,18 +121,18 @@
                     <StackPanel Margin="0,0,12,0" ToolTip="向产品要一次上报的间隔；改了要按「应用」才下发">
                         <TextBlock Text="上报间隔（ms）" Style="{StaticResource Style.FieldLabel}"/>
                         <StackPanel Orientation="Horizontal">
-                            <TextBox Width="80" Style="{StaticResource Style.CfgBox}" Text="{Binding IntervalText, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBox Width="70" Style="{StaticResource Style.CfgBox}" Text="{Binding IntervalText, UpdateSourceTrigger=PropertyChanged}"/>
                             <Button Content="应用" Command="{Binding ApplyIntervalCommand}"
                                     Style="{StaticResource Style.BarButton}"/>
                         </StackPanel>
                     </StackPanel>
 
-                    <StackPanel Margin="0,0,24,0">
+                    <StackPanel Margin="0,0,16,0">
                         <TextBlock Text="判定角度（°，超差标红）" Style="{StaticResource Style.FieldLabel}"/>
                         <StackPanel Orientation="Horizontal">
-                            <TextBox Width="60" Style="{StaticResource Style.CfgBox}" Text="{Binding ToleranceText, UpdateSourceTrigger=PropertyChanged}"/>
-                            <ComboBox Width="100" Margin="6,0,0,0" Height="30" VerticalContentAlignment="Center"
-                                      ToolTip="选 Roll 或 Pitch 就只判那一轴；选 Roll&amp;Pitch 两轴各自比、任一超差即标红。名义角优先取「本姿态置零」的示教值，没示教时用标签里的角——两轴都判时该角分给实测更接近它的那轴、另一轴按 0° 判"
+                            <TextBox Width="52" Style="{StaticResource Style.CfgBox}" Text="{Binding ToleranceText, UpdateSourceTrigger=PropertyChanged}"/>
+                            <ComboBox Width="92" Margin="6,0,0,0" Height="30" VerticalContentAlignment="Center"
+                                      ToolTip="选 Roll 或 Pitch 就只判那一轴；选 Roll&amp;Pitch 两轴各自比、任一超差即标红。名义角优先取「本姿态置零」的示教值，没示教时用标签里的 R/P 角（旧单角标签另一轴按 0° 兜底）"
                                       ItemsSource="{Binding CompareAxisOptions}"
                                       SelectedItem="{Binding CompareAxis, Mode=TwoWay}"/>
                             <Button Content="应用判定" Command="{Binding ApplyJudgementCommand}"
@@ -143,7 +140,8 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <StackPanel Margin="0,0,24,0" ToolTip="启动/停止都只动传感器推流，串口保持连接">
+                    <StackPanel Margin="0,0,16,0"
+                                ToolTip="启动/停止都只动传感器推流，串口保持连接">
                         <TextBlock Text="采集" Style="{StaticResource Style.FieldLabel}"/>
                         <StackPanel Orientation="Horizontal">
                             <Button Content="启动传感器" Command="{Binding StartSensorCommand}"
@@ -153,8 +151,7 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- 宽度固定 -->
-                    <StackPanel Margin="0,0,12,0" Width="230">
+                    <StackPanel Margin="0,0,16,0" Width="210">
                         <TextBlock Text="电池 / 充电" Style="{StaticResource Style.FieldLabel}"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -170,25 +167,23 @@
                         </Grid>
                     </StackPanel>
 
-                </WrapPanel>
-
-                <!-- 数据四键固定钉在右列第一行：不随上面工况组换行，窗口怎么缩放都留在第一行 -->
-                <StackPanel Grid.Column="1" VerticalAlignment="Top"
-                            ToolTip="「开始/停止保存」管文件的开与关；「暂停/继续保存」只掐这段写入，文件不关；清空显示不动已落盘的文件；停止保存只留 PDF 报告与同名标红 xlsx（CSV 是中间文件，出完即删）">
-                    <TextBlock Text="数据" Style="{StaticResource Style.FieldLabel}"/>
-                    <StackPanel Orientation="Horizontal">
-                        <Button Content="{Binding SaveButtonText}" Command="{Binding ToggleSaveCommand}"
-                                Style="{StaticResource Style.BarButton}"/>
-                        <Button Content="{Binding PauseSaveButtonText}" Command="{Binding PauseSaveCommand}"
-                                Style="{StaticResource Style.BarButton}"
-                                ToolTip="摆姿态前先暂停：表格照常刷新，只是这段采样不写入文件，摆好后继续写入同一段"/>
-                        <Button Content="打开目录" Command="{Binding OpenFolderCommand}"
-                                Style="{StaticResource Style.BarButton}"/>
-                        <Button Content="清空显示" Command="{Binding ClearDisplayCommand}"
-                                Style="{StaticResource Style.BarButton}"/>
+                    <StackPanel VerticalAlignment="Top"
+                                ToolTip="「开始/停止保存」管文件的开与关；「暂停/继续保存」只掐这段写入，文件不关；清空显示不动已落盘的文件；停止保存只留 PDF 报告与同名标红 xlsx（CSV 是中间文件，出完即删）">
+                        <TextBlock Text="数据" Style="{StaticResource Style.FieldLabel}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="{Binding SaveButtonText}" Command="{Binding ToggleSaveCommand}"
+                                    Style="{StaticResource Style.BarButton}"/>
+                            <Button Content="{Binding PauseSaveButtonText}" Command="{Binding PauseSaveCommand}"
+                                    Style="{StaticResource Style.BarButton}"
+                                    ToolTip="摆姿态前先暂停：表格照常刷新，只是这段采样不写入文件，摆好后继续写入同一段"/>
+                            <Button Content="打开目录" Command="{Binding OpenFolderCommand}"
+                                    Style="{StaticResource Style.BarButton}"/>
+                            <Button Content="清空显示" Command="{Binding ClearDisplayCommand}"
+                                    Style="{StaticResource Style.BarButton}"/>
+                        </StackPanel>
                     </StackPanel>
                 </StackPanel>
-            </Grid>
+            </ScrollViewer>
         </Border>
 
         <!-- 采样表 -->
@@ -280,15 +275,15 @@
                             <Style TargetType="TextBlock" BasedOn="{StaticResource Style.AccelCell}"/>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="比对角(°)" Binding="{Binding CompareText, Mode=OneWay}" Width="0.9*">
+                    <DataGridTextColumn Header="Roll偏差(°)" Binding="{Binding RollDeviationText, Mode=OneWay}" Width="0.9*">
                         <DataGridTextColumn.HeaderStyle>
                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource Style.GridColumnHeader.Center}"/>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
-                            <Style TargetType="TextBlock" BasedOn="{StaticResource Style.AccelCell}"/>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Style.AccelDeviation}"/>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="偏差(°)" Binding="{Binding DeviationText, Mode=OneWay}" Width="0.8*">
+                    <DataGridTextColumn Header="Pitch偏差(°)" Binding="{Binding PitchDeviationText, Mode=OneWay}" Width="0.9*">
                         <DataGridTextColumn.HeaderStyle>
                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource Style.GridColumnHeader.Center}"/>
                         </DataGridTextColumn.HeaderStyle>
@@ -317,7 +312,7 @@
         </Border>
 
         <!-- Roll 折线：折叠时这一行收到 0，展开时与采样表各占一半 -->
-        <Border Grid.Row="3" Style="{StaticResource Style.PanelCard}" Margin="0,8,0,0" Padding="8" MinHeight="200"
+        <Border x:Name="ChartCard" Grid.Row="3" Style="{StaticResource Style.PanelCard}" Margin="0,8,0,0" Padding="8" MinHeight="200"
                 Visibility="{Binding IsChartVisible, Converter={StaticResource BoolToVis}}">
             <Grid>
                 <Grid.RowDefinitions>
@@ -375,6 +370,39 @@
                                     YAxes="{Binding RollYAxes}"
                                     LegendPosition="Hidden"
                                     ZoomMode="X"/>
+
+                <!-- 最大化 / 还原：右上角图标按钮（方框=最大化，双方框=还原） -->
+                <Button Grid.Row="0" Grid.RowSpan="3" HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Width="26" Height="26" Margin="0,0,2,0" Padding="0" Cursor="Hand"
+                        Background="Transparent" BorderThickness="0"
+                        Command="{Binding ChartMaximizeCommand}" ToolTip="最大化 / 还原波形">
+                    <Grid Width="14" Height="14">
+                        <Path Stretch="None" Stroke="#455A64" StrokeThickness="1.4" Data="M1,1 H13 V13 H1 Z">
+                            <Path.Style>
+                                <Style TargetType="Path">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsChartMaximized}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Path.Style>
+                        </Path>
+                        <Path Stretch="None" Stroke="#455A64" StrokeThickness="1.4" Data="M4,1 H13 V10 H4 Z M1,4 H10 V13 H1 Z">
+                            <Path.Style>
+                                <Style TargetType="Path">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsChartMaximized}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Path.Style>
+                        </Path>
+                    </Grid>
+                </Button>
             </Grid>
         </Border>
 

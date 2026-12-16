@@ -28,8 +28,9 @@ namespace TORNPISolution.Service
             ["序号"] = 6,
             ["时间"] = 13,
             ["设置角度"] = 14,
-            ["比对角(°)"] = 11,
-            ["超判定"] = 8,
+            ["Roll偏差(°)"] = 11,
+            ["Pitch偏差(°)"] = 11,
+            ["超判定"] = 11,
         };
 
         /// <returns>生成的 xlsx 全路径；没有可写的内容或失败时为 null</returns>

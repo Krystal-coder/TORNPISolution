@@ -52,6 +52,11 @@ namespace TORNPISolution.Service
         private double _tagPitchSum;
         private int _tagSampleCount;
 
+        /// <summary>本档 Roll 解缠用：上一帧原始角、当前解缠值、是否已有基准（倒放跨 ±180 不抵消）</summary>
+        private double _tagLastRollRaw;
+        private double _tagRollUnwrapped;
+        private bool _tagHasRollRef;
+
         public AccelCheckService(IInstrumentConfigService configService)
         {
             _configService = configService;
@@ -426,6 +431,9 @@ namespace TORNPISolution.Service
                     _tagRollSum = 0;
                     _tagPitchSum = 0;
                     _tagSampleCount = 0;
+                    _tagHasRollRef = false;
+                    _tagRollUnwrapped = 0;
+                    _tagLastRollRaw = 0;
                 }
 
                 _log.Info($"姿态标签已切到「{AngleTag}」，段内序号从 1 重新开始");
@@ -473,7 +481,7 @@ namespace TORNPISolution.Service
             {
                 if (_tagSampleCount == 0) return null;
                 count = _tagSampleCount;
-                nominal = new AccelNominal(_tagRollSum / count, _tagPitchSum / count);
+                nominal = new AccelNominal(AccelAngleMath.Normalize180(_tagRollSum / count), _tagPitchSum / count);
                 tag = AngleTag;
                 _taught[tag] = nominal;
             }
@@ -525,8 +533,7 @@ namespace TORNPISolution.Service
             lock (_csvLock)
             {
                 if (!_csv.IsSaving) return null;
-                data = _csv.CurrentFile;
-                _csv.Close();
+                data = _csv.Close();
             }
 
             if (data != null) GenerateReports(data);
@@ -600,7 +607,19 @@ namespace TORNPISolution.Service
                 tolerance = ToleranceDegrees;
                 taught = _taught.GetValueOrDefault(tag);
 
-                _tagRollSum += sample.RollDegrees;
+                // Roll 用解缠后的连续值累加：倒放时 +179/-179 不会相抵，置零均值才准
+                if (_tagHasRollRef)
+                {
+                    _tagRollUnwrapped = AccelAngleMath.UnwrapNext(_tagRollUnwrapped, _tagLastRollRaw, sample.RollDegrees);
+                }
+                else
+                {
+                    _tagRollUnwrapped = sample.RollDegrees;
+                    _tagHasRollRef = true;
+                }
+                _tagLastRollRaw = sample.RollDegrees;
+
+                _tagRollSum += _tagRollUnwrapped;
                 _tagPitchSum += sample.PitchDegrees;
                 _tagSampleCount++;
             }
@@ -667,6 +686,12 @@ namespace TORNPISolution.Service
             DroppedFrames = 0;
             Battery = null;
             Charging = null;
+            _tagRollSum = 0;
+            _tagPitchSum = 0;
+            _tagSampleCount = 0;
+            _tagHasRollRef = false;
+            _tagRollUnwrapped = 0;
+            _tagLastRollRaw = 0;
             _rollTrace.Reset();
         }
 

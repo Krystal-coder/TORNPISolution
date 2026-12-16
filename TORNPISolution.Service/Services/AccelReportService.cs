@@ -60,7 +60,7 @@ namespace TORNPISolution.Service
 
                 BuildDocument(report, meta).GeneratePdf(temp);
                 File.Move(temp, path, true);
-                Log.Info($"加速度充电检查报告已生成：{path}（数据量 {report.TotalFrames}，超限 {report.ExceededFrames}，未比对 {report.NotJudgedFrames}）");
+                Log.Info($"加速度充电检查报告已生成：{path}（数据量 {report.TotalFrames}，不合格 {report.ExceededFrames}，未比对 {report.NotJudgedFrames}）");
                 return path;
             }
             catch (Exception ex)
@@ -82,9 +82,12 @@ namespace TORNPISolution.Service
             public double SequenceClock;
             public double Roll;
             public double Pitch;
-            public double? CompareAngle;
-            public double? Deviation;
+            public double? RollDeviation;
+            public double? PitchDeviation;
             public bool Exceeded;
+
+            /// <summary>数据无效（合矢量异常/角度算不出）：也算不合格，绝不算合格</summary>
+            public bool Invalid;
 
             /// <summary>本档没示教、标签里也读不出角度：比不出偏差，既不算超限也不算合格</summary>
             public bool NotJudged;
@@ -100,16 +103,15 @@ namespace TORNPISolution.Service
             public string? RollAvg;
             public string? RollMax;
             public string? RollMin;
-            public string? DevAvg;
-            public string? DevMax;
-            public string? DevMin;
+            public string? RollDevAvg;
+            public string? PitchDevAvg;
 
-            public int ExceededCount => Frames.Count(f => f.Exceeded);
+            public int ExceededCount => Frames.Count(f => f.Exceeded || f.Invalid);
 
             public int NotJudgedCount => Frames.Count(f => f.NotJudged);
 
-            /// <summary>合格只数真比过且没超的：未比对混进合格里就是报告上的假合格</summary>
-            public int PassedCount => Frames.Count(f => !f.Exceeded && !f.NotJudged);
+            /// <summary>合格只数真比过且没超、且数据有效的：未比对/无效混进合格里就是报告上的假合格</summary>
+            public int PassedCount => Frames.Count(f => !f.Exceeded && !f.Invalid && !f.NotJudged);
         }
 
         private sealed class Report
@@ -200,6 +202,9 @@ namespace TORNPISolution.Service
             if (!double.TryParse(cells[cRoll], NumberStyles.Float, CultureInfo.InvariantCulture, out var roll)) return null;
 
             var judgement = block.Cell(cells, "超判定");
+            // 旧文件只有单列"偏差(°)"（比对角已废弃）：读不到新列时退到它，当 Roll 偏差显示，别把老样本读空
+            var rollDev = ParseDoubleOrNull(block.Cell(cells, "Roll偏差(°)"));
+            if (rollDev == null) rollDev = ParseDoubleOrNull(block.Cell(cells, "偏差(°)"));
             return new Frame
             {
                 Seq = ParseInt(block.Cell(cells, "序号")),
@@ -207,9 +212,10 @@ namespace TORNPISolution.Service
                 SequenceClock = clock.TotalSeconds,
                 Roll = roll,
                 Pitch = ParseDouble(block.Cell(cells, "Pitch(°)")),
-                CompareAngle = ParseDoubleOrNull(block.Cell(cells, "比对角(°)")),
-                Deviation = ParseDoubleOrNull(block.Cell(cells, "偏差(°)")),
-                Exceeded = judgement == "超限",
+                RollDeviation = rollDev,
+                PitchDeviation = ParseDoubleOrNull(block.Cell(cells, "Pitch偏差(°)")),
+                Exceeded = judgement.StartsWith("超限", StringComparison.Ordinal),
+                Invalid = judgement.StartsWith("无效", StringComparison.Ordinal),
                 NotJudged = judgement == "未比对"
             };
         }
@@ -220,9 +226,8 @@ namespace TORNPISolution.Service
             segment.RollAvg = StatOf(block.Average, block, "Roll(°)");
             segment.RollMax = StatOf(block.Max, block, "Roll(°)");
             segment.RollMin = StatOf(block.Min, block, "Roll(°)");
-            segment.DevAvg = StatOf(block.Average, block, "偏差(°)");
-            segment.DevMax = StatOf(block.Max, block, "偏差(°)");
-            segment.DevMin = StatOf(block.Min, block, "偏差(°)");
+            segment.RollDevAvg = StatOf(block.Average, block, "Roll偏差(°)") ?? StatOf(block.Average, block, "偏差(°)");
+            segment.PitchDevAvg = StatOf(block.Average, block, "Pitch偏差(°)");
         }
 
         private static string? StatOf(string[]? stat, AccelCheckExcelWriter.Block block, string columnName)
@@ -295,7 +300,7 @@ namespace TORNPISolution.Service
                             Info("采集区间", $"0:00 ~ {rangeText}");
                             Info("姿态段数", segments.Count.ToString());
                             Info("数据量", totalFrames.ToString());
-                            Info("超限数", exceededFrames.ToString());
+                            Info("不合格数", exceededFrames.ToString());
                             Info("合格数", (totalFrames - exceededFrames - notJudgedFrames).ToString());
                             Info("未比对数", notJudgedFrames.ToString());
                             Info("生成时间", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
@@ -347,27 +352,25 @@ namespace TORNPISolution.Service
                         c.ConstantColumn(32);
                         c.ConstantColumn(32);
                         c.ConstantColumn(36);
-                        c.ConstantColumn(44);
-                        c.ConstantColumn(44);
-                        c.ConstantColumn(44);
-                        c.ConstantColumn(44);
-                        c.ConstantColumn(44);
-                        c.ConstantColumn(44);
+                        c.ConstantColumn(42);
+                        c.ConstantColumn(42);
+                        c.ConstantColumn(42);
+                        c.ConstantColumn(48);
+                        c.ConstantColumn(48);
                     });
                     table.Header(h =>
                     {
                         HeadCell(h, "段");
                         HeadCell(h, "姿态标签");
                         HeadCell(h, "数据量", right: true);
-                        HeadCell(h, "超限", right: true);
+                        HeadCell(h, "不合格", right: true);
                         HeadCell(h, "合格", right: true);
                         HeadCell(h, "未比对", right: true);
                         HeadCell(h, "Roll 平均", right: true);
                         HeadCell(h, "Roll 极大", right: true);
                         HeadCell(h, "Roll 极小", right: true);
-                        HeadCell(h, "偏差平均", right: true);
-                        HeadCell(h, "偏差极大", right: true);
-                        HeadCell(h, "偏差极小", right: true);
+                        HeadCell(h, "Roll偏差平均", right: true);
+                        HeadCell(h, "Pitch偏差平均", right: true);
                     });
 
                     foreach (var s in segments)
@@ -383,12 +386,11 @@ namespace TORNPISolution.Service
                         PutText(NewCell(table, right: true, middle: true), Dash(s.RollAvg), 8.5f, "#37474F");
                         PutText(NewCell(table, right: true, middle: true), Dash(s.RollMax), 8.5f, "#37474F", bold: true);
                         PutText(NewCell(table, right: true, middle: true), Dash(s.RollMin), 8.5f, "#37474F", bold: true);
-                        PutText(NewCell(table, right: true, middle: true), Dash(s.DevAvg), 8f, "#757575");
-                        PutText(NewCell(table, right: true, middle: true), Dash(s.DevMax), 8f, "#757575");
-                        PutText(NewCell(table, right: true, middle: true), Dash(s.DevMin), 8f, "#757575");
+                        PutText(NewCell(table, right: true, middle: true), Dash(s.RollDevAvg), 8f, "#757575");
+                        PutText(NewCell(table, right: true, middle: true), Dash(s.PitchDevAvg), 8f, "#757575");
                     }
                 });
-                PutText(col.Item().PaddingTop(2), "偏差列空着（显 —）表示这一段没示教名义角、按标签文本比不出偏差；大小值取段统计行，与文件里那两位小数同源",
+                PutText(col.Item().PaddingTop(2), "Roll偏差平均/Pitch偏差平均空着（显 —）表示这一段没有对应轴的名义角、比不出偏差；数值取段统计行，与文件里那两位小数同源，逐帧偏差看明细表",
                     7f, "#9E9E9E");
             });
         }
@@ -417,13 +419,13 @@ namespace TORNPISolution.Service
                     col.Item().PaddingTop(8).Column(inner =>
                     {
                         PutText(inner.Item(),
-                            $"段 {segment.Index}　{segment.Tag}　数据量 {segment.Frames.Count}｜超限 {segment.ExceededCount}｜合格 {segment.PassedCount}｜未比对 {segment.NotJudgedCount}",
+                            $"段 {segment.Index}　{segment.Tag}　数据量 {segment.Frames.Count}｜不合格 {segment.ExceededCount}｜合格 {segment.PassedCount}｜未比对 {segment.NotJudgedCount}",
                             9f, "#37474F", bold: true);
 
                         FrameTable(inner.Item().PaddingTop(3), segment,
-                            segment.Frames.Where(f => f.Exceeded).ToList(), "超限帧", "#C62828");
+                            segment.Frames.Where(f => f.Exceeded || f.Invalid).ToList(), "不合格帧", "#C62828");
                         FrameTable(inner.Item().PaddingTop(5), segment,
-                            segment.Frames.Where(f => !f.Exceeded && !f.NotJudged).ToList(), "合格帧", "#2E7D32");
+                            segment.Frames.Where(f => !f.Exceeded && !f.Invalid && !f.NotJudged).ToList(), "合格帧", "#2E7D32");
                         FrameTable(inner.Item().PaddingTop(5), segment,
                             segment.Frames.Where(f => f.NotJudged).ToList(), "未比对帧（比不出偏差，既不算超限也不算合格）", "#EF6C00");
                     });
@@ -462,8 +464,8 @@ namespace TORNPISolution.Service
                         HeadCell(h, "时间");
                         HeadCell(h, "Roll(°)", right: true);
                         HeadCell(h, "Pitch(°)", right: true);
-                        HeadCell(h, "比对角(°)", right: true);
-                        HeadCell(h, "偏差(°)", right: true);
+                        HeadCell(h, "Roll偏差(°)", right: true);
+                        HeadCell(h, "Pitch偏差(°)", right: true);
                     });
 
                     foreach (var frame in listed)
@@ -471,10 +473,10 @@ namespace TORNPISolution.Service
                         PutText(NewCell(table, middle: true), frame.Seq.ToString(), 8f, "#90A4AE");
                         PutText(NewCell(table, middle: true), frame.TimeText, 8f);
                         PutText(NewCell(table, right: true, middle: true), frame.Roll.ToString("0.00", CultureInfo.InvariantCulture), 8f,
-                            frame.Exceeded ? "#C62828" : "#37474F", bold: frame.Exceeded);
+                            (frame.Exceeded || frame.Invalid) ? "#C62828" : "#37474F", bold: frame.Exceeded || frame.Invalid);
                         PutText(NewCell(table, right: true, middle: true), NumberText(frame.Pitch), 8f, "#757575");
-                        PutText(NewCell(table, right: true, middle: true), NumberText(frame.CompareAngle), 8f, "#757575");
-                        PutText(NewCell(table, right: true, middle: true), NumberText(frame.Deviation), 8f, "#757575");
+                        PutText(NewCell(table, right: true, middle: true), NumberText(frame.RollDeviation), 8f, "#757575");
+                        PutText(NewCell(table, right: true, middle: true), NumberText(frame.PitchDeviation), 8f, "#757575");
                     }
                 });
 
@@ -499,7 +501,7 @@ namespace TORNPISolution.Service
         private static List<AccelRollSample> Decimate(List<Frame> frames)
         {
             if (frames.Count <= ChartPointsPerSegment)
-                return frames.Select(f => new AccelRollSample(f.AtSeconds, f.Roll, f.Exceeded)).ToList();
+                return frames.Select(f => new AccelRollSample(f.AtSeconds, f.Roll, f.Exceeded || f.Invalid)).ToList();
 
             var bucketSize = (int)Math.Ceiling(frames.Count / (double)ChartPointsPerSegment);
             var kept = new List<AccelRollSample>(bucketSize * 2);
@@ -516,8 +518,8 @@ namespace TORNPISolution.Service
 
                 // 桶里有没有超限要各看各的极值帧：整桶共用一个标记会把合格帧点红，也会把没当极值的真超限帧藏掉
                 if (iMax < iMin) (iMin, iMax) = (iMax, iMin);
-                kept.Add(new AccelRollSample(frames[iMin].AtSeconds, frames[iMin].Roll, frames[iMin].Exceeded));
-                if (iMax != iMin) kept.Add(new AccelRollSample(frames[iMax].AtSeconds, frames[iMax].Roll, frames[iMax].Exceeded));
+                kept.Add(new AccelRollSample(frames[iMin].AtSeconds, frames[iMin].Roll, frames[iMin].Exceeded || frames[iMin].Invalid));
+                if (iMax != iMin) kept.Add(new AccelRollSample(frames[iMax].AtSeconds, frames[iMax].Roll, frames[iMax].Exceeded || frames[iMax].Invalid));
             }
 
             return kept;
@@ -527,7 +529,7 @@ namespace TORNPISolution.Service
         private static string JudgementCaption(AccelReportMeta meta)
             => meta.CompareAxis switch
             {
-                AccelAngleJudge.AxisBoth => $"Roll 与 Pitch 各自比本档名义角，任一相差超过 {meta.ToleranceDegrees:0.#}° 记超限",
+                AccelAngleJudge.AxisBoth => $"Roll 与 Pitch 各自比本档名义角（标签 R/P 或示教值），任一相差超过 {meta.ToleranceDegrees:0.#}° 记超限",
                 _ => $"只比 {meta.CompareAxis} 与本档名义角，相差超过 {meta.ToleranceDegrees:0.#}° 记超限"
             };
 
@@ -580,7 +582,7 @@ namespace TORNPISolution.Service
         private static void VerdictChip(IContainer cell, int exceededFrames, int notJudgedFrames, int totalFrames)
         {
             var (bg, fg, text) = totalFrames == 0 ? ("#ECEFF1", "#607D8B", "无数据")
-                : exceededFrames > 0 ? ("#FFEBEE", "#C62828", $"超限 {exceededFrames} 帧")
+                : exceededFrames > 0 ? ("#FFEBEE", "#C62828", $"不合格 {exceededFrames} 帧")
                 : notJudgedFrames > 0 ? ("#FFF3E0", "#EF6C00", $"未比对 {notJudgedFrames} 帧")
                 : ("#E8F5E9", "#2E7D32", "全部合格");
             var styled = cell.Background(bg).PaddingHorizontal(10).PaddingVertical(5).AlignCenter().MinWidth(90);

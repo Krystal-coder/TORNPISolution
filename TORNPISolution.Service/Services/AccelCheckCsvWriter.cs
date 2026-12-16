@@ -15,11 +15,11 @@ namespace TORNPISolution.Service
         private static readonly string[] Header =
         {
             "序号", "时间", "设置角度", "X(mg)", "Y(mg)", "Z(mg)", "Roll(°)", "Pitch(°)",
-            "合矢量(g)", "比对角(°)", "标签角度(°)", "偏差(°)", "超判定"
+            "合矢量(g)", "Roll偏差(°)", "Pitch偏差(°)", "超判定"
         };
 
         /// <summary>参与段统计的数值列：与 Header 里的列号一一对应</summary>
-        private static readonly int[] StatColumns = { 3, 4, 5, 6, 7, 8, 11 };
+        private static readonly int[] StatColumns = { 3, 4, 5, 6, 7, 8, 9, 10 };
 
         private readonly ILogService _log = new LogService(nameof(AccelCheckCsvWriter));
 
@@ -31,6 +31,13 @@ namespace TORNPISolution.Service
         private StreamWriter? _writer;
         private int _blockIndex;
         private int _blockRows;
+        private int _totalRows;
+
+        /// <summary>本段 Roll 解缠用：上一帧原始角、当前解缠值、是否已有基准（倒放跨 ±180 时统计不抵消）</summary>
+        private bool _hasRollStatRef;
+        private double _lastRollStatRaw;
+        private double _rollStatUnwrapped;
+
         private string _blockTag = string.Empty;
         private DateTime _blockStart;
 
@@ -51,6 +58,7 @@ namespace TORNPISolution.Service
             _writer = new StreamWriter(path, false, new UTF8Encoding(true));
             CurrentFile = path;
             _blockIndex = 0;
+            _totalRows = 0;
 
             BeginBlock(angleTag);
             _log.Info($"加速度充电检查开始保存：{path}");
@@ -68,6 +76,7 @@ namespace TORNPISolution.Service
             _blockTag = angleTag ?? string.Empty;
             _blockStart = DateTime.Now;
             _blockRows = 0;
+            _hasRollStatRef = false;
             Array.Clear(_sum, 0, _sum.Length);
             Array.Clear(_count, 0, _count.Length);
             for (var i = 0; i < _min.Length; i++)
@@ -87,21 +96,36 @@ namespace TORNPISolution.Service
             if (_writer == null) return;
 
             var s = record.Sample;
+            var rollValue = NextUnwrappedRoll(s.RollDegrees);
             _writer.WriteLine(string.Join(',',
                 _blockRows + 1,
                 s.ReceivedAt.ToString("HH:mm:ss.fff"),
                 Escape(record.AngleTag),
                 s.X, s.Y, s.Z,
-                F(s.RollDegrees), F(s.PitchDegrees),
+                F(rollValue), F(s.PitchDegrees),
                 F(s.ResultantG),
-                F(record.CompareAngle),
-                record.TagAngle.HasValue ? F(record.TagAngle.Value) : string.Empty,
-                record.Deviation.HasValue ? F(record.Deviation.Value) : string.Empty,
-                record.Exceeded ? "超限" : (record.TagAngle.HasValue ? "合格" : "未比对")));
+                record.RollDeviation.HasValue ? F(record.RollDeviation.Value) : string.Empty,
+                record.PitchDeviation.HasValue ? F(record.PitchDeviation.Value) : string.Empty,
+                Verdict(record)));
             _writer.Flush();
 
-            Accumulate(s.X, s.Y, s.Z, s.RollDegrees, s.PitchDegrees, s.ResultantG, record.Deviation);
+            Accumulate(s.X, s.Y, s.Z, rollValue, s.PitchDegrees, s.ResultantG, record.RollDeviation, record.PitchDeviation);
             _blockRows++;
+            _totalRows++;
+        }
+
+        /// <summary>把本段逐帧 Roll 解缠成连续值：倒放落在 ±180 附近时，+179 与 -179 不会相抵把平均拉成 0</summary>
+        private double NextUnwrappedRoll(double raw)
+        {
+            if (_hasRollStatRef)
+                _rollStatUnwrapped = AccelAngleMath.UnwrapNext(_rollStatUnwrapped, _lastRollStatRaw, raw);
+            else
+            {
+                _rollStatUnwrapped = raw;
+                _hasRollStatRef = true;
+            }
+            _lastRollStatRaw = raw;
+            return _rollStatUnwrapped;
         }
 
         public void Flush()
@@ -130,8 +154,17 @@ namespace TORNPISolution.Service
                 _log.Warn($"加速度数据文件收尾失败（{path}）：{ex.Message}");
             }
 
+            var hadRows = _totalRows > 0;
             _writer = null;
             CurrentFile = null;
+
+            if (!hadRows)
+            {
+                // 只点了开始保存、没采到任何数据就停了：别留一个只剩表头的空 CSV 误导人
+                try { if (File.Exists(path)) File.Delete(path); } catch (Exception ex) { _log.Warn($"空 CSV 删除失败（{path}）：{ex.Message}"); }
+                _log.Info($"加速度数据未采到任何行，已丢弃空文件：{path}");
+                return null;
+            }
 
             _log.Info($"加速度数据已收尾：{path}（{_blockTag} 末段 {_blockRows} 行，共 {blocks} 段，报告另出）");
             return path;
@@ -139,7 +172,7 @@ namespace TORNPISolution.Service
 
         public void Dispose() => Close();
 
-        private void Accumulate(double x, double y, double z, double roll, double pitch, double resultant, double? deviation)
+        private void Accumulate(double x, double y, double z, double roll, double pitch, double resultant, double? rollDeviation, double? pitchDeviation)
         {
             Span<double> values = stackalloc double[StatColumns.Length];
             values[0] = x;
@@ -148,8 +181,9 @@ namespace TORNPISolution.Service
             values[3] = roll;
             values[4] = pitch;
             values[5] = resultant;
-            // 没示教名义角的行比不出偏差，这类行不进偏差统计，否则平均被空值拉走
-            values[6] = deviation ?? double.NaN;
+            // 没有名义角的行比不出偏差，这类行不进偏差统计，否则平均被空值拉走
+            values[6] = rollDeviation ?? double.NaN;
+            values[7] = pitchDeviation ?? double.NaN;
 
             for (var i = 0; i < StatColumns.Length; i++)
             {
@@ -197,6 +231,16 @@ namespace TORNPISolution.Service
         }
 
         private static string F(double value) => value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>落盘的判定文案：合格 / 超限(Roll) / 超限(Pitch) / 超限(双轴) / 未比对（报告按"超限"前缀解析）</summary>
+        private static string Verdict(AccelCheckRecord record)
+        {
+            if (record.Invalid) return "无效(合矢量)";
+            if (record.NotJudged) return "未比对";
+            if (!record.Exceeded) return "合格";
+            if (record.RollExceeded && record.PitchExceeded) return "超限(双轴)";
+            return record.RollExceeded ? "超限(Roll)" : "超限(Pitch)";
+        }
 
         /// <summary>标签文本可能带逗号，带时按 CSV 规则加引号</summary>
         private static string Escape(string? text)
