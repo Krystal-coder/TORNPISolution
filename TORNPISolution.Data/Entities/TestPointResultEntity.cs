@@ -40,7 +40,7 @@ namespace TORNPISolution.Data
         /// <summary>失败原因（PASS 时为空）</summary>
         public string Remark { get; set; } = string.Empty;
 
-        /// <summary>多轮统计（非统计行为 null）；<see cref="Range"/> 是重复性项的判定量</summary>
+        /// <summary>多轮统计（非统计行为 null）；<see cref="StdDev"/> 是重复性项的判定量（样本标准差），<see cref="Range"/> 仅展示</summary>
         public double? Average { get; set; }
 
         public double? Max { get; set; }
@@ -48,6 +48,9 @@ namespace TORNPISolution.Data
         public double? Min { get; set; }
 
         public double? Range { get; set; }
+
+        /// <summary>样本标准差 s = √[Σ(xᵢ−x̄)²/(n−1)]（BP-004 重复性项的判定量）</summary>
+        public double? StdDev { get; set; }
 
         /// <summary>自定义单元格文本（JSON 数组）：Event/Slice 等执行端直给文本的口径用</summary>
         public string? CellsJson { get; set; }

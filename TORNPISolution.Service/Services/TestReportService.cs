@@ -22,12 +22,14 @@ namespace TORNPISolution.Service
         public double? Max { get; set; }
         public double? Min { get; set; }
         public double? Range { get; set; }
+        /// <summary>样本标准差 s = √[Σ(xᵢ−x̄)²/(n−1)]（BP-004 重复性项的判定量）</summary>
+        public double? StdDev { get; set; }
         /// <summary>均值对设定偏差（统计行 Error 列口径）</summary>
         public double? ErrorToTarget { get; set; }
         /// <summary>逐轮平均偏差（各轮|偏差|的算术平均，与"均值对设定偏差"双口径并列展示）</summary>
         public double? RoundAvgError { get; set; }
         public int RoundCount { get; set; }
-        /// <summary>极差是否参与判定（BP-004 判定；BP-005 仅统计）</summary>
+        /// <summary>是否参与判定：历史字段，BP-004 判定已改看 <see cref="StdDev"/>（样本标准差）；BP-005 仅统计</summary>
         public bool RangeJudged { get; set; }
     }
 
@@ -371,6 +373,7 @@ namespace TORNPISolution.Service
                         channel.Max = st.Max;
                         channel.Min = st.Min;
                         channel.Range = st.Range;
+                        channel.StdDev = st.StdDev;
                         channel.ErrorToTarget = st.Error;
                         channel.RangeJudged = true;
                     }
@@ -534,6 +537,9 @@ namespace TORNPISolution.Service
             AddMetric(rows, "BP-004 最大极差（mmHg）",
                 MaxOf(cur004.SelectMany(g => g.Channels).Select(c => c.Range)),
                 MaxOf(pre004.SelectMany(g => g.Channels).Select(c => c.Range)));
+            AddMetric(rows, "BP-004 最大标准差（mmHg）",
+                MaxOf(cur004.SelectMany(g => g.Channels).Select(c => c.StdDev)),
+                MaxOf(pre004.SelectMany(g => g.Channels).Select(c => c.StdDev)));
             AddMetric(rows, "BP-004 最大均值偏差（mmHg）",
                 MaxOf(cur004.SelectMany(g => g.Channels).Select(c => c.ErrorToTarget)),
                 MaxOf(pre004.SelectMany(g => g.Channels).Select(c => c.ErrorToTarget)));
@@ -797,7 +803,7 @@ namespace TORNPISolution.Service
                     col.Item().Background("#ECEFF1").Padding(4).Text(text =>
                     {
                         text.Span($"重复性分析 · {g.Systolic}/{g.Diastolic} mmHg").Bold().FontSize(9.5f).FontColor("#37474F");
-                        text.Span($"　{g.XLabels.Count} 轮 · 判定：极差 ≤ ±{Bp004Tolerance:0.#} mmHg（收缩/舒张取大者）")
+                        text.Span($"　{g.XLabels.Count} 轮 · 判定：样本标准差 s ≤ ±{Bp004Tolerance:0.#} mmHg（收缩/舒张取大者）")
                             .FontSize(8f).FontColor("#78909C");
                     });
                     col.Item().PaddingTop(4).Row(row =>
@@ -826,14 +832,15 @@ namespace TORNPISolution.Service
                                     StatRow(table, "均值", N(ch.Average));
                                     StatRow(table, "极大 / 极小", $"{N(ch.Max)} / {N(ch.Min)}");
                                     StatRow(table, "极差", N(ch.Range));
+                                    StatRow(table, "标准差 s", N2(ch.StdDev));
                                     StatRow(table, "均值对设定偏差", N(ch.ErrorToTarget));
                                     StatRow(table, "逐轮平均偏差", N(ch.RoundAvgError));
-                                    var ok = ch.Range.HasValue && ch.Range.Value <= Bp004Tolerance + 1e-9;
+                                    var ok = ch.StdDev.HasValue && ch.StdDev.Value <= Bp004Tolerance + 1e-9;
                                     PutText(NewCell(table, sub: true), "判定", 8f, "#757575");
                                     // 没有统计行（有效轮 <2）就不能说"超差"：零次测量不出 NG 结论，与 BP-005 分支同口径
                                     PutText(NewCell(table, sub: true, right: true),
-                                        ch.Range.HasValue ? (ok ? "合格" : "超差") : "—",
-                                        8f, !ch.Range.HasValue ? "#9E9E9E" : ok ? "#2E7D32" : "#C62828", bold: true);
+                                        ch.StdDev.HasValue ? (ok ? "合格" : "超差") : "—",
+                                        8f, !ch.StdDev.HasValue ? "#9E9E9E" : ok ? "#2E7D32" : "#C62828", bold: true);
                                 }
                             });
                         });
@@ -1331,9 +1338,16 @@ namespace TORNPISolution.Service
             return "--";
         }
 
-        /// <summary>测试值列：文本优先（与界面同口径），无数值再退主值</summary>
+        /// <summary>测试值列：BP-004 重复性项直接给判定量（收缩/舒张样本标准差取大者，分通道见下方面板）；其余文本优先（与界面同口径），无数值再退主值</summary>
         private static string ValueText(TestItemResultEntity item)
         {
+            // 旧轮次（升级前入库）StdDev 为空 → 回落到 ProductText/InstrumentText
+            var repeatSds = item.Points
+                .Where(p => p.Schema == "RepeatStats" && p.StdDev.HasValue)
+                .Select(p => p.StdDev!.Value)
+                .ToList();
+            if (repeatSds.Count > 0)
+                return $"标准差 s {repeatSds.Max():0.00} mmHg";
             if (!string.IsNullOrWhiteSpace(item.ProductText)) return item.ProductText;
             if (!string.IsNullOrWhiteSpace(item.InstrumentText)) return item.InstrumentText;
             if (item.Value.HasValue)

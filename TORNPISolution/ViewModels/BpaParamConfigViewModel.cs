@@ -281,7 +281,7 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>BP-004 每压力组轮数（最少 1 轮；1 轮时执行端不出组内极差项，2 轮起判极差）</summary>
+        /// <summary>BP-004 每压力组轮数（最少 1 轮；1 轮时执行端不出组内标准差项，2 轮起判标准差）</summary>
         public int BpAccuracyRepeats
         {
             get => Params.BpAccuracy.Repeats;
@@ -946,7 +946,9 @@ namespace TORNPISolution.ViewModels
             catch (Exception ex)
             {
                 _log.Error($"An error occured in BpaParamConfigViewModel.class Save method, message: {ex}", ex);
-                throw;
+                // 保存失败只记录并提示、不抛出：命令层不捕获异常，抛出会被全局兜底成“界面操作异常”并中断本次操作
+                _ = System.Windows.MessageBox.Show($"保存失败：{ex.Message}", "保存失败",
+                    System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
             }
             finally
             {

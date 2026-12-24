@@ -73,7 +73,7 @@ namespace TORNPISolution.Service
         public static string Bp004Round(int systolic, int diastolic, int round)
             => $"BP-004精度测试 {systolic}/{diastolic} 第{round}轮";
 
-        /// <summary>BP-004 压力组重复性项名（同组各轮的极差与 平均值/与设定偏差 统计；单轮配置不建本项）</summary>
+        /// <summary>BP-004 压力组重复性项名（同组各轮的极差/标准差与 平均值/与设定偏差 统计；单轮配置不建本项）</summary>
         public static string Bp004Repeat(int systolic, int diastolic)
             => $"BP-004重复性测试 {systolic}/{diastolic}";
 

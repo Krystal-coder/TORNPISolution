@@ -126,6 +126,9 @@ namespace TORNPISolution.Share.Models
 
         public double? Range { get; set; }
 
+        /// <summary>样本标准差 s（BP-004 重复性项的判定量；非统计行为 null）</summary>
+        public double? StdDev { get; set; }
+
         /// <summary>自定义单元格文本（Event/Slice 口径）</summary>
         public List<string>? Cells { get; set; }
 

@@ -274,7 +274,7 @@
                             <TextBlock Text="每组轮数" Style="{StaticResource Style.CfgLabel}"/>
                             <TextBox Style="{StaticResource Style.CfgBox}" Width="70"
                                      Text="{Binding BpAccuracyRepeats, UpdateSourceTrigger=LostFocus, Converter={StaticResource LenientNumber}}"/>
-                            <TextBlock Text="轮（1 轮不测组内极差，2 轮起判极差）" Style="{StaticResource Style.Hint}" Margin="8,0,0,0"/>
+                            <TextBlock Text="轮（1 轮不测组内标准差，2 轮起判标准差）" Style="{StaticResource Style.Hint}" Margin="8,0,0,0"/>
                         </StackPanel>
 
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
@@ -341,7 +341,7 @@
                             </Grid>
                         </Border>
                         <TextBlock Style="{StaticResource Style.Hint}" Margin="0,6,0,0" TextWrapping="Wrap"
-                                   Text="说明：“血压动态压力精度测试”（BP-004）按这份压力组（每组一个心率）、轮数与休息参数生成测试项；&#10;每轮一条独立曲线，休息段不绘制；偏差与极差均判 ≤±2mmHg，需连接储气瓶产生脉搏波。"/>
+                                   Text="说明：“血压动态压力精度测试”（BP-004）按这份压力组（每组一个心率）、轮数与休息参数生成测试项；&#10;每轮一条独立曲线，休息段不绘制；逐轮偏差判 ≤±2mmHg，组内样本标准差 s 判 ≤±2mmHg（极差只展示），需连接储气瓶产生脉搏波。"/>
 
                         <!-- 血压心率点位：BP-005 心率点（血压只用一组，心率可多点） -->
                         <Grid Margin="0,20,0,8">

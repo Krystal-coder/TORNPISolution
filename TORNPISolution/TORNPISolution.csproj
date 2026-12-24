@@ -71,4 +71,28 @@
     <Copy SourceFiles="Config\flashing.json" DestinationFiles="$(OutDir)Config\flashing.json" Condition="!Exists('$(OutDir)Config\flashing.json')" />
   </Target>
 
+  <!-- 精简输出目录：本程序是 Windows(WPF) 专用，NuGet 包里其它平台的运行库没必要拷进 bin。
+       runtimes 只保留 win（System.IO.Ports 的 Windows 托管实现）与 win-x64（SQLite/SkiaSharp/
+       HarfBuzz/QuestPdfSkia 原生库）：linux-*/osx*/maccatalyst-*/browser-wasm/unix/win-arm*/win-x86
+       在 Windows x64 上永远不会被加载，全部不拷。将来要跑 ARM 版 Windows 就把 win-arm64 加进白名单。
+       注意：publish -r win-x64 本来就不带 runtimes 目录，这里管的是普通 build 的输出。 -->
+  <Target Name="TrimNonWindowsRuntimeAssets" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+        Condition="$([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.DestinationSubPath)').Contains('runtimes\')) and !$([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.DestinationSubPath)').Contains('runtimes\win\')) and !$([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.DestinationSubPath)').Contains('runtimes\win-x64\'))" />
+    </ItemGroup>
+  </Target>
+
+  <!-- LatoFont 是 QuestPDF 默认字体族（build targets 会整包拷 18 个字重 + OFL）。
+       报告实际只用到 Regular/Bold（斜体备用），其余字重只会在文本样式引用时静默回退系统字体，
+       这里只留 4 个标准字重 + OFL 授权文件（省约 8.7 MB）。要加别的字重改下面白名单即可。
+       必须挂在 AssignTargetPaths 之前：None → _NoneWithTargetPath 的快照在那时生成，
+       挂 GetCopyToOutputDirectoryItems 就太晚（实测仍会整包拷贝）。 -->
+  <Target Name="TrimLatoFonts" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <None Remove="@(None)"
+        Condition="$([System.String]::Copy('%(None.Link)').Contains('LatoFont')) and '%(None.Filename)' != 'Lato-Regular' and '%(None.Filename)' != 'Lato-Bold' and '%(None.Filename)' != 'Lato-Italic' and '%(None.Filename)' != 'Lato-BoldItalic' and '%(None.Filename)' != 'OFL'" />
+    </ItemGroup>
+  </Target>
+
 </Project>

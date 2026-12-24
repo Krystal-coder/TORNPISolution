@@ -468,7 +468,9 @@ namespace TORNPISolution.Service.Devices
                 {
                     _log.Warn($"BPA700：{waitStartTimeoutMs / 1000}s 内 status 一直停留在 Wait，产品未启动或气路未连通");
                     await Task.Run(() => BPAStopTest()).ConfigureAwait(false);
-                    return new BpTestRunResult(lastStatus, sequence.ToArray(), peak, inflateTime, deflateTime, totalTime);
+                    int[] seqOnWaitTimeout;
+                    lock (sequence) { seqOnWaitTimeout = sequence.ToArray(); }
+                    return new BpTestRunResult(lastStatus, seqOnWaitTimeout, peak, inflateTime, deflateTime, totalTime);
                 }
 
                 // 阶段 2：等 Finish（正常完成）或 Idle（产品按停止键，BP-002）
@@ -478,7 +480,9 @@ namespace TORNPISolution.Service.Devices
                     await Task.Run(() => BPAStopTest()).ConfigureAwait(false);
                 }
 
-                return new BpTestRunResult(lastStatus, sequence.ToArray(), peak, inflateTime, deflateTime, totalTime);
+                int[] seqOnDone;
+                lock (sequence) { seqOnDone = sequence.ToArray(); }
+                return new BpTestRunResult(lastStatus, seqOnDone, peak, inflateTime, deflateTime, totalTime);
             }
             finally
             {

@@ -47,4 +47,15 @@
     </Content>
   </ItemGroup>
 
+  <!-- LatoFont 是 QuestPDF 默认字体族（build targets 会整包拷 18 个字重 + OFL）。
+       这里只留 Regular/Bold/Italic/BoldItalic 4 个标准字重 + OFL 授权文件。
+       本项目的输出项会作为“传递内容”转发给引用方（主程序 bin 里的 LatoFont 大部分来自这里），
+       所以必须在源头裁：挂在 AssignTargetPaths 之前，None 快照生成前就删掉多余字重。 -->
+  <Target Name="TrimLatoFonts" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <None Remove="@(None)"
+        Condition="$([System.String]::Copy('%(None.Link)').Contains('LatoFont')) and '%(None.Filename)' != 'Lato-Regular' and '%(None.Filename)' != 'Lato-Bold' and '%(None.Filename)' != 'Lato-Italic' and '%(None.Filename)' != 'Lato-BoldItalic' and '%(None.Filename)' != 'OFL'" />
+    </ItemGroup>
+  </Target>
+
 </Project>

@@ -266,7 +266,7 @@ namespace TORNPISolution.Service
         // 流程：按配置压力组逐轮血压模拟（需储气瓶产生脉搏波）→ 产品 0x7B 回读收缩压/舒张压；
         // 项清单一个压力组一轮一项 + 每组一项重复性（项名 SpecItems.Bp004Round / Bp004Repeat，目录与执行端同源，改点位不重启）：
         //   轮次项  测试值 = max(|收缩压回读−设定|, |舒张压回读−设定|)；
-        //   重复性项 测试值 = max(收缩压各轮极差, 舒张压各轮极差)，子表每轮一行 + 统计行；轮数按配置现算（1 轮起），1 轮时极差无意义、不建本项；
+        //   重复性项 测试值 = max(收缩压各轮样本标准差, 舒张压各轮样本标准差)，子表每轮一行 + 统计行（极差/标准差；判标准差，极差只展示）；轮数按配置现算（1 轮起），1 轮时标准差无意义、不建本项；
         // 心率按组设置（作模拟仪激励参数，不参与判定），不进项名也不分节。
         private TestModuleModel BuildBpDynamicAccuracyTest()
         {
@@ -281,7 +281,7 @@ namespace TORNPISolution.Service
                 _log.Warn("A06 目录构建：血压压力组未勾选任何行，BP-004 项清单为空（配置→动态血压→BP-004 压力组）");
 
             var ti = AddTI(TestModuleIds.BpDynamicAccuracyTest, ModuleCategory.WholeMachine, "血压动态压力精度测试",
-                "多组压力各重复设定轮数，逐轮偏差 ≤2mmHg；2 轮起加一项组内极差");
+                "多组压力各重复设定轮数，逐轮偏差 ≤2mmHg；2 轮起加一项组内标准差（样本标准差 s，极差只展示）");
 
             foreach (var (sys, dia, hr) in groups)
             {
@@ -293,10 +293,10 @@ namespace TORNPISolution.Service
                         waveformUnit: "mmHg", waveformConfigSource: WaveformConfigSource.BloodPressureSimulator);
                 }
 
-                // 单轮没有极差可算，这项连项都不建（建了不报会被收尾判 FAIL）
+                // 单轮没有离散度可算，这项连项都不建（建了不报会被收尾判 FAIL）
                 if (repeats >= 2)
                     AddResult(ti, name: SpecItems.Bp004Repeat(sys, dia),
-                        description: $"{repeats} 轮极差",
+                        description: $"{repeats} 轮样本标准差",
                         specMin: 0, specMax: 2, unit: "mmHg");
             }
 

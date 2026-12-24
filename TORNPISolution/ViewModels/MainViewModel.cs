@@ -1131,6 +1131,7 @@ namespace TORNPISolution.ViewModels
                             Max = p.Max,
                             Min = p.Min,
                             Range = p.Range,
+                            StdDev = p.StdDev,
                             Cells = p.Cells,
                             ShowVerdict = p.ShowVerdict,
                         }).ToList(),

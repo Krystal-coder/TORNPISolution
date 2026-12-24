@@ -18,7 +18,7 @@ namespace TORNPISolution.Share.Models
         /// <summary>多路重复性口径：收缩压/舒张压两列，每轮一行 + 统计行</summary>
         public const string RepeatMatrix = "RepeatMatrix";
 
-        /// <summary>数值统计口径（BP-004 重复性）：Average/Max/Min/Range/Error 落在数值列，供入库与报表图表直读，不在界面子表显示</summary>
+        /// <summary>数值统计口径（BP-004 重复性）：Average/Max/Min/Range/StdDev/Error 落在数值列，供入库与报表图表直读，不在界面子表显示</summary>
         public const string RepeatStats = "RepeatStats";
 
         /// <summary>事件时刻口径：时刻(s)/压力(mmHg)/说明（BP-009 各关键时刻，只记录不判定）</summary>
@@ -29,7 +29,7 @@ namespace TORNPISolution.Share.Models
     }
 
     /// <summary>
-    /// 记录目标值、仪器读回值、产品上报值、误差与判定，多轮统计另带 均值/极大/极小/极差。
+    /// 记录目标值、仪器读回值、产品上报值、误差与判定，多轮统计另带 均值/极大/极小/极差/标准差。
     /// 显示文本一律缺失出 "--"，数值固定 2 位小数（压力类显示精度规范）。
     /// </summary>
     public class TestPointResult
@@ -61,14 +61,18 @@ namespace TORNPISolution.Share.Models
         /// <summary>失败原因（PASS 时为空），如 "无产品上报值（产品未连接或无响应）"</summary>
         public string Remark { get; set; } = string.Empty;
 
-        /// <summary>多轮统计（非统计行为 null）；<see cref="Range"/> 是重复性项的判定量</summary>
+        /// <summary>多轮统计（非统计行为 null）；<see cref="StdDev"/> 是重复性项的判定量（样本标准差，贝塞尔 n−1），<see cref="Range"/> 仅展示</summary>
         public double? Average { get; set; }
 
         public double? Max { get; set; }
 
         public double? Min { get; set; }
 
+        /// <summary>极差 max−min（只展示；BP-004 判定改看 <see cref="StdDev"/>）</summary>
         public double? Range { get; set; }
+
+        /// <summary>样本标准差 s = √[Σ(xᵢ−x̄)²/(n−1)]（BP-004 重复性项的判定量）</summary>
+        public double? StdDev { get; set; }
 
         /// <summary>自定义单元格文本</summary>
         public List<string>? Cells { get; set; }

@@ -100,7 +100,7 @@ namespace TORNPISolution.ViewModels
                     .Where(p => p.Error.HasValue)
                     .OrderByDescending(p => p.Error!.Value)
                     .FirstOrDefault();
-                // 只有一行参与判定（重复性项的极差行）时直接报该行，不加“共1行”前缀
+                // 只有一行参与判定（重复性项的标准差行）时直接报该行，不加“共1行”前缀
                 var text = judged.Count == 1
                     ? $"{judged[0].Name} {(judged[0].Pass ? "PASS" : "FAIL")}"
                     : $"共{judged.Count}行判定：{passCount} PASS / {judged.Count - passCount} FAIL";

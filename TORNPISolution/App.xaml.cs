@@ -79,6 +79,8 @@ namespace TORNPISolution
             services.AddSingleton<IFlashingService, FlashingService>();
             services.AddSingleton<IFlashingBarcodeService, FlashingBarcodeService>();
             services.AddSingleton<IFlashRecordService, FlashRecordService>();
+            // 烧录 PDF 报告：每轮结束按各路结果出一份工程排查报告（含设备原文）
+            services.AddSingleton<IFlashReportService, FlashReportService>();
             services.AddSingleton<IProtocolCommandConfigService, ProtocolCommandConfigService>();
             services.AddSingleton(_ => HardwareManager.Instance);
             services.AddSingleton<ITestModuleService, Spec>();

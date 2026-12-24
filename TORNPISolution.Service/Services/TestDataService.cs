@@ -25,6 +25,7 @@ namespace TORNPISolution.Service
             ("TestRun", "ModuleTimingsJson", "TEXT"),
             ("TestRun", "MeasureSeconds", "INTEGER"),
             ("TestItemResult", "DurationSeconds", "REAL"),
+            ("TestPointResult", "StdDev", "REAL"),
         };
 
         /// <inheritdoc/>
@@ -167,6 +168,7 @@ namespace TORNPISolution.Service
                         Max = NumOrNull(p.Max),
                         Min = NumOrNull(p.Min),
                         Range = NumOrNull(p.Range),
+                        StdDev = NumOrNull(p.StdDev),
                         CellsJson = p.Cells is { Count: > 0 } ? JsonSerializer.Serialize(p.Cells) : null,
                         ShowVerdict = p.ShowVerdict,
                         SortOrder = pointSort++,

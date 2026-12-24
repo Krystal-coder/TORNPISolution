@@ -55,6 +55,7 @@ namespace TORNPISolution.ViewModels
         private IReadOnlyList<string> _trace = Array.Empty<string>();
         private IReadOnlyList<string> _rawLog = Array.Empty<string>();
         private string _elapsedText = string.Empty;
+        private double _elapsedSeconds;
 
         public FlashChannelRowViewModel(FlashAction action, Func<string> portGetter)
         {
@@ -159,6 +160,13 @@ namespace TORNPISolution.ViewModels
             private set => SetProperty(ref _elapsedText, value);
         }
 
+        /// <summary>这一段实测耗时（秒）：PDF 报告要数值，界面上只看 ElapsedText</summary>
+        public double ElapsedSeconds
+        {
+            get => _elapsedSeconds;
+            private set => _elapsedSeconds = value;
+        }
+
         /// <summary>这一段落定了没（卡片聚合整路状态时吃它）</summary>
         public bool IsSettled => Stage is FlashStage.Succeeded or FlashStage.Failed or FlashStage.Skipped or FlashStage.Canceled;
 
@@ -198,6 +206,7 @@ namespace TORNPISolution.ViewModels
             Detail = report.Detail;
             Trace = report.Trace;
             RawLog = report.RawLog;
+            ElapsedSeconds = report.Elapsed.TotalSeconds;
             ElapsedText = report.Elapsed.TotalSeconds >= 0.1 ? $"{report.Elapsed.TotalSeconds:0.#}s" : string.Empty;
             Success = report.Success;
             Stage = report.Stage;      // 放最后：它要触发的派生属性依赖上面几项已经就位
@@ -210,6 +219,7 @@ namespace TORNPISolution.ViewModels
             Detail = "等待开始";
             Trace = Array.Empty<string>();
             RawLog = Array.Empty<string>();
+            ElapsedSeconds = 0;
             ElapsedText = string.Empty;
             Success = null;
             Stage = FlashStage.Idle;

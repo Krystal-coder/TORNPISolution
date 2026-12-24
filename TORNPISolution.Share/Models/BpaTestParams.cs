@@ -49,7 +49,7 @@ namespace TORNPISolution.Share.Models
             new() { Systolic = 200, Diastolic = 150, HeartRate = 120 },
         };
 
-        /// <summary>每个压力组重复的轮数（最少 1 轮；1 轮时组内没有极差可算，执行端与目录都不出重复性项）</summary>
+        /// <summary>每个压力组重复的轮数（最少 1 轮；1 轮时组内没有离散度可算，执行端与目录都不出重复性项）</summary>
         public int Repeats { get; set; } = 3;
 
         /// <summary>每轮测完让产品休息的秒数（含换组之间与最后一轮收尾）</summary>

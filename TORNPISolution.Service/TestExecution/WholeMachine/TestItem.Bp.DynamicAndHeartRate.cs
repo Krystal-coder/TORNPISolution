@@ -18,7 +18,7 @@ namespace TORNPISolution.Service
         /// 血压动态压力精度测试（BP-004），产品通讯统一在 A16 初始化：
         /// ① 压力组与轮数取 血压模拟仪测试配置→动态血压→BP-004 压力组（只跑勾选行，每组自带心率作激励参数）；逐组逐轮经 CollectBpReadingsAsync 执行（产测态 0xCA 开始 → 等 0xCA 结果帧 → 0xCC 结束 + 停仪器输出，每轮之间按配置休息）；
         /// ② 一轮一项（项名 SpecItems.Bp004Round，与 Spec 目录同源，改点位/轮数自动跟随）：每轮（含轮间休息）走完立即上报，测试值 = max(|收缩压回读−设定|, |舒张压回读−设定|) 判 ≤±2mmHg；子表两行=收缩压/舒张压 各自 设定/回读/偏差/判定；
-        /// ③ 每组一项重复性（项名 SpecItems.Bp004Repeat，仅 2 轮起建项）：测试值 = max(收缩压各轮极差, 舒张压各轮极差) 判 ≤±2mmHg；子表列=收缩压/舒张压，行=设定值/第N轮/均值/与设定偏差/极差；
+        /// ③ 每组一项重复性（项名 SpecItems.Bp004Repeat，仅 2 轮起建项）：测试值 = max(收缩压各轮样本标准差, 舒张压各轮样本标准差) 判 ≤±2mmHg；子表列=收缩压/舒张压，行=设定值/第N轮/均值/与设定偏差/极差/标准差（极差只展示）；
         /// ④ 心率判定在 A21 血压心率精度及重复性测试；某轮无有效回读 → 该项不报告，由收尾扫描按读回缺失判 FAIL；有效轮数 <2 的组其重复性项同理。
         /// </summary>
         //测试项目**************************---A06---**************************血压动态压力精度测试（BP-004）
@@ -57,7 +57,7 @@ namespace TORNPISolution.Service
 
                 if (!await PrepareProductForBpMeasureAsync(product, token)) return;
 
-                const double BpTolerance = 2;   // mmHg，测试要求文档 BP-004：重复测试的偏差与极差均 ≤±2mmHg
+                const double BpTolerance = 2;   // mmHg，测试要求文档 BP-004：重复测试的偏差与标准差均 ≤±2mmHg
 
                 // 一轮一项：采集层每轮（含轮间休息）走完就回调一次，测一项出一项，不必等全部轮次跑完；
                 // 本轮无有效回读则不报告，由收尾扫描判 FAIL
@@ -103,9 +103,9 @@ namespace TORNPISolution.Service
                     var list = readings[(g.Systolic, g.Diastolic, g.HeartRate)];
                     var valid = list.Where(x => x != null).Select(x => x!).ToList();
 
-                    // 每组一项重复性：判据只落在极差行（收缩/舒张取大者 ≤±2mmHg），中间统计行不判定，避免整屏 PASS 误读
+                    // 每组一项重复性：判据只落在标准差行（收缩/舒张取大者 ≤±2mmHg），极差与中间统计行不判定，避免整屏 PASS 误读
                     if (repeats < 2)
-                        _log.Info($"BP-004重复性 压力组 {g.Systolic}/{g.Diastolic}：配置 {repeats} 轮，无极差可算，本组不测重复性（目录也未建该项）");
+                        _log.Info($"BP-004重复性 压力组 {g.Systolic}/{g.Diastolic}：配置 {repeats} 轮，无标准差可算，本组不测重复性（目录也未建该项）");
                     else if (valid.Count >= 2)
                     {
                         var sysVals = valid.Select(x => x.Systolic).ToList();
@@ -113,14 +113,14 @@ namespace TORNPISolution.Service
                         var sys = RepeatStats.Of(sysVals);
                         var dia = RepeatStats.Of(diaVals);
                         _log.Info($"BP-004重复性 {g.Systolic}/{g.Diastolic}（{valid.Count}轮）：" +
-                                  $"收缩 均值={sys.Average:0.0} 极大={sys.Max:0.0} 极小={sys.Min:0.0} 极差={sys.Range:0.0}；" +
-                                  $"舒张 均值={dia.Average:0.0} 极大={dia.Max:0.0} 极小={dia.Min:0.0} 极差={dia.Range:0.0}");
+                                  $"收缩 均值={sys.Average:0.0} 极大={sys.Max:0.0} 极小={sys.Min:0.0} 极差={sys.Range:0.0} 标准差={sys.StdDev:0.00}；" +
+                                  $"舒张 均值={dia.Average:0.0} 极大={dia.Max:0.0} 极小={dia.Min:0.0} 极差={dia.Range:0.0} 标准差={dia.StdDev:0.00}");
 
                         await collector.SetAsync(SpecItems.Bp004Repeat(g.Systolic, g.Diastolic), new TestItemResult
                         {
-                            Value = Math.Round(Math.Max(sys.Range, dia.Range), 2),
-                            InstrumentText = $"收缩压极差 {sys.Range:0.0}",
-                            ProductText = $"舒张压极差 {dia.Range:0.0}",
+                            Value = Math.Round(Math.Max(sys.StdDev, dia.StdDev), 2),
+                            InstrumentText = $"收缩压标准差 {sys.StdDev:0.00}",
+                            ProductText = $"舒张压标准差 {dia.StdDev:0.00}",
                             // 文本统计行（界面子表按 RepeatMatrix 口径显示）+ 数值统计行（RepeatStats：只入库/出报表，
                             // 保存服务与报表图表直接读数值列，不解析文本行）
                             Points = BuildBpRepeatRows(g, list, repeats, sys, dia, BpTolerance)
@@ -132,9 +132,9 @@ namespace TORNPISolution.Service
                         });
                     }
                     else
-                        _log.Warn($"BP-004重复性 压力组 {g.Systolic}/{g.Diastolic}：有效回读仅 {valid.Count} 轮（<2），极差无统计意义，该项不报告由收尾判 FAIL");
+                        _log.Warn($"BP-004重复性 压力组 {g.Systolic}/{g.Diastolic}：有效回读仅 {valid.Count} 轮（<2），标准差无统计意义，该项不报告由收尾判 FAIL");
                 }
-                _log.Info($"BP-004 统计完成：{groups.Length} 组×{repeats} 轮（轮间休息 {restSeconds}s），逐轮偏差已边测边上、每组极差已按项上报");
+                _log.Info($"BP-004 统计完成：{groups.Length} 组×{repeats} 轮（轮间休息 {restSeconds}s），逐轮偏差已边测边上、每组标准差已按项上报");
             }
         }
 
@@ -541,22 +541,27 @@ namespace TORNPISolution.Service
         }
 
         /// <summary>一通道多轮回读的统计量：算一次给日志、子表文本行与数值统计行共用（调用方保证列表非空）</summary>
-        private readonly record struct RepeatStats(double Average, double Max, double Min, double Range)
+        private readonly record struct RepeatStats(double Average, double Max, double Min, double Range, double StdDev)
         {
             public static RepeatStats Of(IReadOnlyList<double> values)
             {
                 var max = values.Max();
                 var min = values.Min();
-                return new RepeatStats(values.Average(), max, min, max - min);
+                var average = values.Average();
+                // 样本标准差（贝塞尔校正 n−1）：重复性项的判定量；n<2 时无离散度（调用方只在有效轮≥2 时调用）
+                var variance = values.Count >= 2
+                    ? values.Sum(v => (v - average) * (v - average)) / (values.Count - 1)
+                    : 0;
+                return new RepeatStats(average, max, min, max - min, Math.Sqrt(variance));
             }
         }
 
-        /// <summary>BP-004 重复性子表（每轮一行 + 统计行）：列=收缩压/舒张压，行=设定值 → 第1..N轮实测（按轮次占格，本轮没回读显 --，下标与“第 N 轮”严格对得上）→ 均值 → 与设定偏差 → 极差；
-        /// 只极差行参与判定（判据同父项：收缩/舒张极差取大者 ≤±2），统计量只取有效轮；极大/极小不单列（两轮时它就是两轮回读值本身，多轮也只是极差的构成）</summary>
+        /// <summary>BP-004 重复性子表（每轮一行 + 统计行）：列=收缩压/舒张压，行=设定值 → 第1..N轮实测（按轮次占格，本轮没回读显 --，下标与“第 N 轮”严格对得上）→ 均值 → 与设定偏差 → 极差 → 标准差；
+        /// 只标准差行参与判定（判据同父项：收缩/舒张样本标准差取大者 ≤±2），极差与统计中间行只展示；统计量只取有效轮；极大/极小不单列（两轮时它就是两轮回读值本身，多轮也只是极差的构成）</summary>
         private static List<TestPointResult> BuildBpRepeatRows((int Systolic, int Diastolic, int HeartRate) g,
             IReadOnlyList<ProductBpReading?> rounds, int repeats, RepeatStats sys, RepeatStats dia, double tolerance)
         {
-            var rangePass = Math.Max(sys.Range, dia.Range) <= tolerance;
+            var sdPass = Math.Max(sys.StdDev, dia.StdDev) <= tolerance;
 
             var rows = new List<TestPointResult>
             {
@@ -574,12 +579,14 @@ namespace TORNPISolution.Service
             rows.Add(BpRepeatRow("与设定偏差",
                 NumOr(Math.Abs(sys.Average - g.Systolic)),
                 NumOr(Math.Abs(dia.Average - g.Diastolic))));
-            rows.Add(BpRepeatRow("极差",
-                NumOr(sys.Range), NumOr(dia.Range),
-                rangePass,
-                Math.Round(Math.Max(sys.Range, dia.Range), 2),
-                rangePass ? string.Empty
-                    : $"{(sys.Range > tolerance ? "收缩压" : "舒张压")}极差 {Math.Max(sys.Range, dia.Range):0.0} 超 ±{tolerance:0.#}"));
+            // 极差只展示：判定口径已改为样本标准差（小样本下标准差比极差更贴近“离散程度”的定义）
+            rows.Add(BpRepeatRow("极差", NumOr(sys.Range), NumOr(dia.Range)));
+            rows.Add(BpRepeatRow("标准差",
+                NumOr2(sys.StdDev), NumOr2(dia.StdDev),
+                sdPass,
+                Math.Round(Math.Max(sys.StdDev, dia.StdDev), 2),
+                sdPass ? string.Empty
+                    : $"{(sys.StdDev > tolerance ? "收缩压" : "舒张压")}标准差 {Math.Max(sys.StdDev, dia.StdDev):0.00} 超 ±{tolerance:0.#}"));
             return rows;
         }
 
@@ -600,8 +607,10 @@ namespace TORNPISolution.Service
 
         private static string NumOr(double value) => value.ToString("0.0");
 
+        private static string NumOr2(double value) => value.ToString("0.00");
+
         /// <summary>BP-004 重复性数值统计行（收缩/舒张各一行）：把文本统计行里的统计量落成数值列
-        /// （Average/Max/Min/Range/Error），Schema=RepeatStats——入库与报表图表（折线图/统计卡）直接读列、
+        /// （Average/Max/Min/Range/StdDev/Error），Schema=RepeatStats——入库与报表图表（折线图/统计卡）直接读列、
         /// 不解析文本；界面子表渲染时跳过本口径（见 TestItemViewModel.BuildSubTable）</summary>
         private static TestPointResult BpRepeatStatsRow(string channel, double target, RepeatStats stats)
             => new()
@@ -614,6 +623,7 @@ namespace TORNPISolution.Service
                 Max = Math.Round(stats.Max, 2),
                 Min = Math.Round(stats.Min, 2),
                 Range = Math.Round(stats.Range, 2),
+                StdDev = Math.Round(stats.StdDev, 2),
                 Error = Math.Round(Math.Abs(stats.Average - target), 2),
                 ShowVerdict = false,
             };

@@ -913,7 +913,9 @@ namespace TORNPISolution.Service.Devices
         {
             IsConnected = connected;
             _log.Info($"AECG100 连接状态变化：{(connected ? "已连接" : "已断开")}");
-            ConnectedChanged?.Invoke(connected);
+            // 回调发生在 SDK 内部线程：订阅者异常不能穿越 native 边界（否则后台线程未处理异常会终止进程）
+            try { ConnectedChanged?.Invoke(connected); }
+            catch (Exception ex) { _log.Error($"AECG100 连接状态回调异常（已忽略，避免穿越 native 边界）：{ex.Message}", ex); }
         }
 
         /// <summary>"COM5"/"5" → 5；空或 Auto → 0xFFFFFFFF（SDK 自动选择）</summary>
@@ -1257,7 +1259,11 @@ namespace TORNPISolution.Service.Devices
         /// <summary>使能采样模式；onData(data, number)，PD 采样数据范围 [0,1023]</summary>
         public bool EnableSampling(AecgPpgSampling mode, Action<int, int> onData)
         {
-            _samplingCallback = (data, number) => onData(data, number);
+            _samplingCallback = (data, number) =>
+            {
+                try { onData(data, number); }
+                catch (Exception ex) { _log.Error($"AECG100 采样回调异常（已忽略，避免穿越 native 边界）：{ex.Message}", ex); }
+            };
             return WTQEnableSampling((int)mode, _samplingCallback);
         }
 
@@ -1453,7 +1459,11 @@ namespace TORNPISolution.Service.Devices
         {
             OutputSignalCallbackDelegate del = onData == null
                 ? (_, _, _) => { }
-                : new OutputSignalCallbackDelegate((t, ac, dc) => onData(t, ac, dc));
+                : new OutputSignalCallbackDelegate((t, ac, dc) =>
+                {
+                    try { onData(t, ac, dc); }
+                    catch (Exception ex) { _log.Error($"AECG100 输出信号回调异常（已忽略，避免穿越 native 边界）：{ex.Message}", ex); }
+                });
             _outputCallbacks.Add(del);
             return del;
         }

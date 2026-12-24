@@ -38,6 +38,7 @@ namespace TORNPISolution.ViewModels
         private readonly IFlashingService _flashing;
         private readonly IFlashingBarcodeService _barcodeScanner;
         private readonly IFlashRecordService _records;
+        private readonly IFlashReportService? _pdfReport;
         private readonly IWizProProjectDataDownloader _projectDataDownloader = new WizProProjectDataDownloader();
         private readonly ILogService _log = new LogService(nameof(FlashingViewModel));
 
@@ -52,6 +53,11 @@ namespace TORNPISolution.ViewModels
         private CancellationTokenSource? _roundCts;
         private IReadOnlyDictionary<int, string>? _roundBarcodes;
         private Stopwatch? _roundWatch;
+        private DateTime _roundStartedAt;
+
+        /// <summary>PDF 报告页脚用的软件版本</summary>
+        private static readonly string SoftwareVersion =
+            $"TORNPISolution v{typeof(FlashingViewModel).Assembly.GetName().Version?.ToString(3) ?? "1.0"}";
         // 一轮真正跑完（含写记录）后置位，关窗口时靠它等收尾
         private TaskCompletionSource? _roundDone;
         // 已在等收尾：消息泵期间再进来一次（比如又点一次关闭）不能叠消息泵
@@ -78,12 +84,14 @@ namespace TORNPISolution.ViewModels
         private int _idleCount;
 
         public FlashingViewModel(IFlashingConfigService configService, IFlashingService flashing,
-            IFlashRecordService records, IFlashingBarcodeService barcodeScanner)
+            IFlashRecordService records, IFlashingBarcodeService barcodeScanner,
+            IFlashReportService? pdfReport = null)
         {
             _configService = configService;
             _flashing = flashing;
             _barcodeScanner = barcodeScanner;
             _records = records;
+            _pdfReport = pdfReport;
 
             _flushTimer = new DispatcherTimer(DispatcherPriority.Background)
             {
@@ -732,7 +740,9 @@ namespace TORNPISolution.ViewModels
 
                 ResetResults();
                 _phases = Array.Empty<FlashAction>();
-                RoundId = $"{DateTime.Now:yyyyMMdd-HHmmss}-{SelectedJob.ToDisplayText()}";
+                var startedAt = DateTime.Now;
+                _roundStartedAt = startedAt;
+                RoundId = $"{startedAt:yyyyMMdd-HHmmss}-{SelectedJob.ToDisplayText()}";
                 IsRunning = true;
                 FlashRunState.SetRunning(true);
                 _roundWatch = Stopwatch.StartNew();
@@ -948,6 +958,7 @@ namespace TORNPISolution.ViewModels
             _flushTimer.Stop();
             FlushPending();
             _roundWatch?.Stop();
+            ExportRoundPdf();          // 卡片此刻是落定结果，先出报告再清条码
             _roundCts?.Dispose();
             _roundCts = null;
             _roundBarcodes = null;
@@ -1005,6 +1016,63 @@ namespace TORNPISolution.ViewModels
                 _awaitingWrapUp = false;
             }
         }
+
+        /// <summary>
+        /// 本轮结束后自动出一份 PDF 报告（工程详细版）：只把本轮勾选通道的落定结果交给服务，写盘在后台线程，不挡界面收尾。
+        /// 取的是卡片上的最新快照（FinishRound 已先 FlushPending），所以与界面看到的结论一致。
+        /// </summary>
+        private void ExportRoundPdf()
+        {
+            if (_pdfReport == null || string.IsNullOrEmpty(RoundId)) return;
+
+            try
+            {
+                var channels = new List<FlashChannelReport>();
+                foreach (var card in Channels)
+                {
+                    if (!card.Selected) continue;
+
+                    var actions = new List<FlashActionReport>();
+                    var previousFailed = false;
+                    foreach (var row in card.Rows.Where(r => r.Visible))
+                    {
+                        var stage = row.Stage;
+                        var detail = row.Detail;
+                        // All 串行时后面的段没进：卡片上停在“等待开始”，报告里按跳过写清楚原因
+                        if (stage == FlashStage.Idle)
+                        {
+                            stage = FlashStage.Skipped;
+                            detail = previousFailed ? "上一段未通过，未进入本段" : "本轮未参与";
+                        }
+                        if (stage == FlashStage.Failed) previousFailed = true;
+
+                        actions.Add(new FlashActionReport(row.Action, stage, row.PortLabel, row.ElapsedSeconds, detail, row.RawLog));
+                    }
+
+                    if (actions.Count == 0) continue;
+                    channels.Add(new FlashChannelReport(card.Channel, card.Name, card.Barcode, actions));
+                }
+
+                if (channels.Count == 0) return;
+
+                var report = new FlashRoundReport(
+                    RoundId, _roundStartedAt, DateTime.Now, BuildRoundModeText(), SoftwareVersion, channels);
+                var service = _pdfReport;
+                _ = Task.Run(() => service.ExportRound(report));
+            }
+            catch (Exception ex)
+            {
+                _log.Error($"组装烧录报告失败，不影响本轮结果：{ex.Message}");
+            }
+        }
+
+        /// <summary>报告页头的作业模式文案：与界面当前这一档一致</summary>
+        private string BuildRoundModeText() => SelectedJob switch
+        {
+            FlashJob.WizProFlash => "烧 Flash",
+            FlashJob.FreqchipMcu => "烧富芮坤",
+            _ => _config.EnablePhaseOverlap ? "All（烧 Flash + 烧富芮坤，两段并行）" : "All（先烧 Flash，再烧富芮坤）",
+        };
 
         /// <summary>清成未开始：换动作、或新一轮开始前</summary>
         private void ResetResults()
