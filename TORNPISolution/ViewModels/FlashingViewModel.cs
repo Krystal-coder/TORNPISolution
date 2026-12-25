@@ -54,6 +54,8 @@ namespace TORNPISolution.ViewModels
         private IReadOnlyDictionary<int, string>? _roundBarcodes;
         private Stopwatch? _roundWatch;
         private DateTime _roundStartedAt;
+        // 本轮真正参与烧录的通道号：单路烧录时只含那一张卡，报告不能把别的已勾选但没跑的通道也写进去
+        private IReadOnlyList<int> _roundTargets = Array.Empty<int>();
 
         /// <summary>PDF 报告页脚用的软件版本</summary>
         private static readonly string SoftwareVersion =
@@ -742,6 +744,7 @@ namespace TORNPISolution.ViewModels
                 _phases = Array.Empty<FlashAction>();
                 var startedAt = DateTime.Now;
                 _roundStartedAt = startedAt;
+                _roundTargets = targets.ToList();
                 RoundId = $"{startedAt:yyyyMMdd-HHmmss}-{SelectedJob.ToDisplayText()}";
                 IsRunning = true;
                 FlashRunState.SetRunning(true);
@@ -959,6 +962,7 @@ namespace TORNPISolution.ViewModels
             FlushPending();
             _roundWatch?.Stop();
             ExportRoundPdf();          // 卡片此刻是落定结果，先出报告再清条码
+            _roundTargets = Array.Empty<int>();
             _roundCts?.Dispose();
             _roundCts = null;
             _roundBarcodes = null;
@@ -1018,7 +1022,7 @@ namespace TORNPISolution.ViewModels
         }
 
         /// <summary>
-        /// 本轮结束后自动出一份 PDF 报告（工程详细版）：只把本轮勾选通道的落定结果交给服务，写盘在后台线程，不挡界面收尾。
+        /// 本轮结束后自动出一份 PDF 报告（工程详细版）：只把本轮实际参与通道的落定结果交给服务，写盘在后台线程，不挡界面收尾。
         /// 取的是卡片上的最新快照（FinishRound 已先 FlushPending），所以与界面看到的结论一致。
         /// </summary>
         private void ExportRoundPdf()
@@ -1027,32 +1031,12 @@ namespace TORNPISolution.ViewModels
 
             try
             {
-                var channels = new List<FlashChannelReport>();
-                foreach (var card in Channels)
-                {
-                    if (!card.Selected) continue;
-
-                    var actions = new List<FlashActionReport>();
-                    var previousFailed = false;
-                    foreach (var row in card.Rows.Where(r => r.Visible))
-                    {
-                        var stage = row.Stage;
-                        var detail = row.Detail;
-                        // All 串行时后面的段没进：卡片上停在“等待开始”，报告里按跳过写清楚原因
-                        if (stage == FlashStage.Idle)
-                        {
-                            stage = FlashStage.Skipped;
-                            detail = previousFailed ? "上一段未通过，未进入本段" : "本轮未参与";
-                        }
-                        if (stage == FlashStage.Failed) previousFailed = true;
-
-                        actions.Add(new FlashActionReport(row.Action, stage, row.PortLabel, row.ElapsedSeconds, detail, row.RawLog));
-                    }
-
-                    if (actions.Count == 0) continue;
-                    channels.Add(new FlashChannelReport(card.Channel, card.Name, card.Barcode, actions));
-                }
-
+                // 只写本轮实际参与的通道：单路烧录时别把其他已勾选但本轮没跑的卡当成跳过写进报告
+                var channels = Channels
+                    .Where(c => _roundTargets.Contains(c.Channel))
+                    .Select(BuildChannelReport)
+                    .OfType<FlashChannelReport>()
+                    .ToList();
                 if (channels.Count == 0) return;
 
                 var report = new FlashRoundReport(
@@ -1064,6 +1048,38 @@ namespace TORNPISolution.ViewModels
             {
                 _log.Error($"组装烧录报告失败，不影响本轮结果：{ex.Message}");
             }
+        }
+
+        /// <summary>把一张卡片的落定结果转成报告里的一路：本轮没显示的段不写，Idle 段按跳过记并写清原因</summary>
+        private static FlashChannelReport? BuildChannelReport(FlashChannelCardViewModel card)
+        {
+            var actions = new List<FlashActionReport>();
+            var previousStage = FlashStage.Idle;
+            foreach (var row in card.Rows.Where(r => r.Visible))
+            {
+                var stage = row.Stage;
+                var detail = row.Detail;
+                // All 串行时后面的段没进：卡片上停在“等待开始”，报告里按跳过写清楚原因
+                if (stage == FlashStage.Idle)
+                {
+                    stage = FlashStage.Skipped;
+                    detail = previousStage switch
+                    {
+                        FlashStage.Failed => "上一段未通过，未进入本段",
+                        FlashStage.Canceled => "上一段已取消，未进入本段",
+                        _ => "本轮未参与",
+                    };
+                }
+                previousStage = stage;
+
+                // 原文拷一份快照：后台生成报告期间界面再复位/下一轮也不能改到这一份
+                actions.Add(new FlashActionReport(row.Action, stage, row.PortLabel, row.ElapsedSeconds, detail,
+                    row.RawLog.ToArray()));
+            }
+
+            return actions.Count == 0
+                ? null
+                : new FlashChannelReport(card.Channel, card.Name, card.Barcode, actions);
         }
 
         /// <summary>报告页头的作业模式文案：与界面当前这一档一致</summary>

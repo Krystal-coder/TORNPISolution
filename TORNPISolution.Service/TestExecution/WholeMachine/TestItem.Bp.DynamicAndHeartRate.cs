@@ -17,7 +17,7 @@ namespace TORNPISolution.Service
         /// <summary>
         /// 血压动态压力精度测试（BP-004），产品通讯统一在 A16 初始化：
         /// ① 压力组与轮数取 血压模拟仪测试配置→动态血压→BP-004 压力组（只跑勾选行，每组自带心率作激励参数）；逐组逐轮经 CollectBpReadingsAsync 执行（产测态 0xCA 开始 → 等 0xCA 结果帧 → 0xCC 结束 + 停仪器输出，每轮之间按配置休息）；
-        /// ② 一轮一项（项名 SpecItems.Bp004Round，与 Spec 目录同源，改点位/轮数自动跟随）：每轮（含轮间休息）走完立即上报，测试值 = max(|收缩压回读−设定|, |舒张压回读−设定|) 判 ≤±2mmHg；子表两行=收缩压/舒张压 各自 设定/回读/偏差/判定；
+        /// ② 一轮一项（项名 SpecItems.Bp004Round，与 Spec 目录同源，改点位/轮数自动跟随）：每轮测量结束立即上报（不等轮间休息），测试值 = max(|收缩压回读−设定|, |舒张压回读−设定|) 判 ≤±2mmHg；子表两行=收缩压/舒张压 各自 设定/回读/偏差/判定；
         /// ③ 每组一项重复性（项名 SpecItems.Bp004Repeat，仅 2 轮起建项）：测试值 = max(收缩压各轮样本标准差, 舒张压各轮样本标准差) 判 ≤±2mmHg；子表列=收缩压/舒张压，行=设定值/第N轮/均值/与设定偏差/极差/标准差（极差只展示）；
         /// ④ 心率判定在 A21 血压心率精度及重复性测试；某轮无有效回读 → 该项不报告，由收尾扫描按读回缺失判 FAIL；有效轮数 <2 的组其重复性项同理。
         /// </summary>
@@ -59,7 +59,7 @@ namespace TORNPISolution.Service
 
                 const double BpTolerance = 2;   // mmHg，测试要求文档 BP-004：重复测试的偏差与标准差均 ≤±2mmHg
 
-                // 一轮一项：采集层每轮（含轮间休息）走完就回调一次，测一项出一项，不必等全部轮次跑完；
+                // 一轮一项：采集层每轮测量结束（轮间休息前）就回调一次，测一项出一项，不必等全部轮次跑完；
                 // 本轮无有效回读则不报告，由收尾扫描判 FAIL
                 async Task ReportRoundAsync((int Systolic, int Diastolic, int HeartRate) g, int r, ProductBpReading? rd, double seconds)
                 {
@@ -89,7 +89,7 @@ namespace TORNPISolution.Service
                     });
                 }
 
-                var (readings, _) = await CollectBpReadingsAsync(simulator, product, groups, repeats, pulseVolume,
+                var readings = await CollectBpReadingsAsync(simulator, product, groups, repeats, pulseVolume,
                     RoundItem, restSeconds, ventDuringRest, singleMeasureTimeoutMs, token, ReportRoundAsync);
 
                 if (!readings.Values.Any(l => l.Any(x => x != null)))
@@ -142,7 +142,7 @@ namespace TORNPISolution.Service
         /// <summary>
         /// 血压心率精度及重复性测试（BP-005）：压力固定一组、心率按配置逐点测，采集复用 BP-004 同一套流程（产测态 0xCA 开始/0xCC 结束 + 轮间休息 + 每轮独立曲线），判定看 0xCA 结果帧里的心率；
         /// ① 一轮一项（SpecItems.Bp005Round）：测试值 = |本轮心率回读 − 设定|，判 ≤ max(5, 设定×5%)；
-        /// ② 每点一项平均值（SpecItems.Bp005Average）：测试值 = 各轮心率均值（1 轮时即该轮自己），只展示不判定（文档第 2 条只要求“取平均值”，判定已在逐轮上），子表给 均值/与设定偏差，2 轮起才有极大/极小/极差；
+        /// ② 每点一项平均值（SpecItems.Bp005Average）：测试值 = 各轮心率均值（1 轮时即该轮自己），只展示不判定（文档第 2 条只要求“取平均值”，判定已在逐轮上），子表给 均值/与设定偏差，2 轮起才有极大/极小/极差；逐轮项每轮测量结束立即上报，该点最后一轮测完立即上报平均值；
         /// ③ 某轮无有效心率回读 → 该项不报告，由收尾扫描按读回缺失判 FAIL；某点一轮有效回读都没有时其平均值项同理。
         /// </summary>
         public async Task BpHeartRateAccuracyModule(TestItemResultCollector collector, CancellationToken token)
@@ -176,29 +176,20 @@ namespace TORNPISolution.Service
 
                 if (!await PrepareProductForBpMeasureAsync(product, token)) return;
 
-                var (readings, roundSeconds) = await CollectBpReadingsAsync(simulator, product, groups, repeats, pulseVolume,
-                    RoundItem, restSeconds, ventDuringRest, singleMeasureTimeoutMs, token);
+                // 每个心率点已取到的有效心率回读：逐轮上报时累积，最后一轮测完立刻出该点平均值
+                var hrsByGroup = groups.ToDictionary(g => g, _ => new List<double>());
 
-                if (!readings.Values.Any(l => l.Any(x => x != null)))
-                {
-                    _log.Warn("BP-005 FAIL：未取到任何产品上报值（0xCA 结果帧全缺），请检查产品串口连接与测量周期是否完成");
-                    return;
-                }
-
-                foreach (var g in groups)
+                // 一轮一项：采集层每轮测量结束（轮间休息前）就回调，测一轮出一项；该点最后一轮顺带把平均值也报出来
+                async Task ReportRoundAsync((int Systolic, int Diastolic, int HeartRate) g, int r, ProductBpReading? rd, double seconds)
                 {
                     var tol = Math.Max(5, g.HeartRate * 0.05);   // 测试要求文档：±5 次/分 或 ±5% 取较大值
-                    var list = readings[(g.Systolic, g.Diastolic, g.HeartRate)];
-                    var hrs = new List<double>();
+                    var roundName = SpecItems.Bp005Round(g.HeartRate, r);
+                    var hrs = hrsByGroup[g];
 
-                    for (var r = 1; r <= repeats; r++)
+                    if (rd != null && !double.IsNaN(rd.HeartRate))
                     {
-                        var rd = r <= list.Count ? list[r - 1] : null;
-                        if (rd == null || double.IsNaN(rd.HeartRate)) continue;
                         hrs.Add(rd.HeartRate);
-
                         var dev = Math.Abs(rd.HeartRate - g.HeartRate);
-                        var roundName = SpecItems.Bp005Round(g.HeartRate, r);
                         _log.Info($"{roundName}：设定压力 {g.Systolic}/{g.Diastolic} 心率 {g.HeartRate} 回读 {rd.HeartRate:0.0} 偏差 {dev:0.0} → {(dev <= tol ? "PASS" : "FAIL")}");
 
                         await collector.SetAsync(roundName, new TestItemResult
@@ -206,13 +197,17 @@ namespace TORNPISolution.Service
                             Value = Math.Round(dev, 2),
                             InstrumentText = $"{g.HeartRate}",
                             ProductText = $"{rd.HeartRate:0.##}",
-                            MeasuredSeconds = BpRoundSeconds(roundSeconds, g, r),
+                            MeasuredSeconds = Math.Round(seconds, 1),
                             Points = new List<TestPointResult>
                             {
                                 BpChannelPoint("心率", g.HeartRate, rd.HeartRate, dev, tol, "BPM"),
                             },
                         });
                     }
+                    else
+                        _log.Warn($"{roundName}：本轮无有效心率回读，不报告（由收尾扫描判 FAIL）");
+
+                    if (r != repeats) return;
 
                     if (hrs.Count >= 1)
                     {
@@ -230,6 +225,16 @@ namespace TORNPISolution.Service
                     else
                         _log.Warn($"BP-005平均值 心率 {g.HeartRate}：无有效回读轮，均值算不出，该项不报告由收尾判 FAIL");
                 }
+
+                var readings = await CollectBpReadingsAsync(simulator, product, groups, repeats, pulseVolume,
+                    RoundItem, restSeconds, ventDuringRest, singleMeasureTimeoutMs, token, ReportRoundAsync);
+
+                if (!readings.Values.Any(l => l.Any(x => x != null)))
+                {
+                    _log.Warn("BP-005 FAIL：未取到任何产品上报值（0xCA 结果帧全缺），请检查产品串口连接与测量周期是否完成");
+                    return;
+                }
+
                 _log.Info($"BP-005 统计完成：{groups.Length} 个心率点×{repeats} 轮（轮间休息 {restSeconds}s）");
             }
         }
@@ -324,12 +329,11 @@ namespace TORNPISolution.Service
         }
 
         /// <summary>
-        /// 血压测量轮次采集（A06 的 BP-004 轮次/重复性与 BP-005 心率共用同一套流程）：整轮采集期间常开压力采样（界面波形的唯一数据源），逐轮流程见 <see cref="CollectBpRoundsAsync"/>。
-        /// 回读格与逐轮用时一起返回：模块仍需按轮次做重复性统计，逐项耗时由采集层给出。
-        /// onRoundMeasured（可选）：每轮（含轮间休息）走完时立刻回调，供 BP-004 边测边上报；null = 采完再统一处理（BP-005）。
+        /// 血压测量轮次采集（A06 的 BP-004 轮次/重复性与 BP-005 心率合用同一套流程）：整轮采集期间常开压力采样（界面波形的唯一数据源），逐轮流程见 <see cref="CollectBpRoundsAsync"/>。
+        /// 返回各点位的逐轮回读格（按轮次占格），模块按它做重复性/平均值统计。
+        /// onRoundMeasured（可选）：每轮测量结束（轮间休息前）立刻回调，秒数即本轮测量用时，BP-004/BP-005 都靠它边测边上报。
         /// </summary>
-        private async Task<(Dictionary<(int, int, int), List<ProductBpReading?>> Readings,
-            Dictionary<(int, int, int), List<double>> RoundSeconds)> CollectBpReadingsAsync(
+        private async Task<Dictionary<(int, int, int), List<ProductBpReading?>>> CollectBpReadingsAsync(
             IBloodPressureSimulator simulator, IProductController product,
             (int Systolic, int Diastolic, int HeartRate)[] groups, int repeats, double pulseVolume,
             Func<(int Systolic, int Diastolic, int HeartRate), int, string?> waveItemName,
@@ -337,20 +341,19 @@ namespace TORNPISolution.Service
             Func<(int Systolic, int Diastolic, int HeartRate), int, ProductBpReading?, double, Task>? onRoundMeasured = null)
         {
             var readings = new Dictionary<(int, int, int), List<ProductBpReading?>>();
-            var roundSeconds = new Dictionary<(int, int, int), List<double>>();
 
             // 不开采样则 PressureSampled 一条也不上抛，界面每轮曲线全空（BPA700 的曲线来自 SDK 采样回调）
             await simulator.StartSamplingAsync(token);
             try
             {
-                await CollectBpRoundsAsync(readings, roundSeconds, simulator, product, groups, repeats, pulseVolume,
+                await CollectBpRoundsAsync(readings, simulator, product, groups, repeats, pulseVolume,
                     waveItemName, restSeconds, ventDuringRest, singleMeasureTimeoutMs, token, onRoundMeasured);
             }
             finally
             {
                 await simulator.StopSamplingAsync();
             }
-            return (readings, roundSeconds);
+            return readings;
         }
 
         /// <summary>
@@ -359,11 +362,10 @@ namespace TORNPISolution.Service
         /// 单轮从 0xCA 起算超过 singleMeasureTimeoutMs（配置项）没等到结果帧：发 0xCC + 停仪器输出后抛 TimeoutException 中止本模块（未报项由收尾扫描判 FAIL）。
         /// 波形按轮独立：每轮开始重开时间轴、只把本轮采样画给 waveItemName(g, r) 指定的那一项，轮一结束就退订，休息段（每轮后都泄压，非末轮再各等 restSeconds）不进任何曲线。
         /// 写 readings：键为点位三元组（与入参 groups 逐项对应），值按轮次占格（下标 i = 第 i+1 轮，null = 该轮没取到有效回读），一轮一项时下标才能与“第 N 轮”严格对上。
-        /// 写 roundSeconds：与 readings 同键同下标，值是本轮实际占用的秒数（从本轮开始到其后的轮间休息结束）。
+        /// 逐轮用时（从本轮开始到测量结束，不含轮间休息）随 onRoundMeasured 的 seconds 参数交出。
         /// </summary>
         private async Task CollectBpRoundsAsync(
             Dictionary<(int, int, int), List<ProductBpReading?>> readings,
-            Dictionary<(int, int, int), List<double>> roundSeconds,
             IBloodPressureSimulator simulator, IProductController product,
             (int Systolic, int Diastolic, int HeartRate)[] groups, int repeats, double pulseVolume,
             Func<(int Systolic, int Diastolic, int HeartRate), int, string?> waveItemName,
@@ -374,9 +376,7 @@ namespace TORNPISolution.Service
             {
                 var g = groups[gi];
                 var list = new List<ProductBpReading?>(repeats);
-                var seconds = new List<double>(repeats);
                 readings[(g.Systolic, g.Diastolic, g.HeartRate)] = list;
-                roundSeconds[(g.Systolic, g.Diastolic, g.HeartRate)] = seconds;
                 for (var r = 1; r <= repeats; r++)
                 {
                     // 轮次级追踪上下文：本轮的 0xCA/0xCC 串口日志统一带 [A06…·BP@120/80/80#R1] 前缀
@@ -395,7 +395,7 @@ namespace TORNPISolution.Service
                     var measureStarted = false;
                     var measureEnded = false;
                     Task<BpTestRunResult>? cycleTask = null;
-                    ProductBpReading? roundReading = null;   // 本轮有效回读（含休息段走完后逐轮上报用）
+                    ProductBpReading? roundReading = null;   // 本轮有效回读（逐轮上报用）
                     try
                     {
                         // 仪器先按点位输出脉搏波并进入待测（BPA700 停在 Wait 等产品充气），再让产品开始测量：现场实测这个顺序才测得出数值
@@ -458,16 +458,13 @@ namespace TORNPISolution.Service
                         simulator.PressureSampled -= OnRoundSample;   // 本轮曲线到此为止，休息段不再绘制
                     }
 
+                    // 本轮测量结束就上报（在轮间休息之前）：界面测一项出一项，不用等休息
+                    if (onRoundMeasured != null)
+                        await onRoundMeasured((g.Systolic, g.Diastolic, g.HeartRate), r, roundReading, roundWatch.Elapsed.TotalSeconds);
+
                     // 每轮测完让产品休息（换组之间也算一轮的间隔；本模块最后一轮不休息）
                     await RestAfterRoundAsync(simulator, r, repeats, restSeconds, ventDuringRest,
                         gi == groups.Length - 1 && r == repeats, token);
-
-                    // 本轮用时到休息结束为止：休息是这一轮换来的，算进这一项，逐项之和才对得上大项用时
-                    seconds.Add(roundWatch.Elapsed.TotalSeconds);
-
-                    // 逐轮上报：本轮（含轮间休息）走完立刻交出一项，UI 边测边出，不必等全部轮次跑完
-                    if (onRoundMeasured != null)
-                        await onRoundMeasured((g.Systolic, g.Diastolic, g.HeartRate), r, roundReading, seconds[^1]);
                 }
             }
         }
@@ -493,11 +490,6 @@ namespace TORNPISolution.Service
             try { await cycleTask; }
             catch (Exception ex) { _log.Debug($"模拟仪周期任务收尾异常（输出已停）：{ex.Message}"); }
         }
-
-        /// <summary>本轮实测用时（秒）：BP-005 采完全部轮次才批量上报，逐项耗时取采集层记录，不用上报时刻差</summary>
-        private static double? BpRoundSeconds(Dictionary<(int, int, int), List<double>> roundSeconds,
-            (int Systolic, int Diastolic, int HeartRate) g, int r)
-            => roundSeconds.TryGetValue(g, out var list) && r <= list.Count ? Math.Round(list[r - 1], 1) : null;
 
         /// <summary>BP-004/005 子表行（单值口径）：设定=目标值、回读=产品上报值、偏差=|回读−设定|（心率容差按组 max(5, 设定×5%)）；
         /// 口径 Channel 下 UI 列头为 设定值/回读值/偏差（行名列“通道”），BP-005 按点位分组时改传 Group（行名列“分组”）</summary>

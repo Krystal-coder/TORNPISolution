@@ -612,7 +612,11 @@ namespace TORNPISolution.ViewModels
         /// <summary>方案标题显示（直接显示方案名，未保存/加载方案时显示未命名方案）</summary>
         public string PlanTitleText => string.IsNullOrEmpty(CurrentPlanName)? "未命名方案": CurrentPlanName;
 
-        /// <summary>将模块库中的模块加入测试方案（拖拽 / 双击共用入口）；同一模块只允许加入一次。</summary>
+        /// <summary>
+        /// 将模块库中的模块加入测试方案（拖拽 / 双击共用入口）；同一模块只允许加入一次。
+        /// 每次拖入都按最新配置重建目录：配置页改完血压模拟仪动态血压/心率等参数后不用重启，
+        /// 重新拖一次模块（或双击）就用上新的测试项清单；模块已在方案里时原位替换，清单没变则只选中、不清结果。
+        /// </summary>
         public void AddModuleToPlan(TestModuleViewModel? libraryModule, int insertIndex = -1)
         {
             _log.Info($"{DateTime.Now} Start calling the MainViewModel.AddModuleToPlan() method . {Environment.NewLine}");
@@ -624,16 +628,30 @@ namespace TORNPISolution.ViewModels
                     return;
                 }
 
-                // 已在方案中则只做选中定位，不重复添加
-                var existing = PlanModules.FirstOrDefault(m => m.Id == libraryModule.Id);
-                if (existing != null)
+                // 按最新配置重建模块库（Spec 每次重建都会重新读配置），并同步左侧清单显示
+                RefreshModuleCatalog();
+                var fresh = _catalog.FirstOrDefault(m => m.Id == libraryModule.Id);
+                if (fresh == null)
+                {
+                    _log.Warn($"模块 [{libraryModule.Id}] 在最新模块库中不存在，已忽略本次拖入");
+                    return;
+                }
+
+                // 已在方案中且清单没变：只做选中定位，不清已有结果；清单变了则原位换成最新项清单（旧结果作废）
+                var existing = PlanModules.FirstOrDefault(m => m.Id == fresh.Id);
+                if (existing != null && SameModuleDefinition(existing.Model, fresh.Model))
                 {
                     SelectedPlanModule = existing;
                     return;
                 }
 
-                var instance = libraryModule.CreateInstance();
-                if (insertIndex < 0 || insertIndex > PlanModules.Count)
+                var instance = fresh.CreateInstance();
+                if (existing != null)
+                {
+                    PlanModules[PlanModules.IndexOf(existing)] = instance;
+                    _log.Info($"模块 [{fresh.Name}] 已按最新配置原位刷新测试项（{instance.Items.Count} 项）");
+                }
+                else if (insertIndex < 0 || insertIndex > PlanModules.Count)
                 {
                     PlanModules.Add(instance);
                 }
@@ -655,6 +673,32 @@ namespace TORNPISolution.ViewModels
             {
                 _log.Info($"{DateTime.Now} Ended calling the MainViewModel.AddModuleToPlan() method . {Environment.NewLine}");
             }
+        }
+
+        /// <summary>两份模块目录定义的测试项清单是否一致（拖入时据此判断配置是否真的改了；模块名/说明/波形总览不由配置决定，不参与比较）</summary>
+        private static bool SameModuleDefinition(TestModuleModel a, TestModuleModel b)
+        {
+            if (a.Items.Count != b.Items.Count)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < a.Items.Count; i++)
+            {
+                var x = a.Items[i];
+                var y = b.Items[i];
+                if (x.Name != y.Name || x.Description != y.Description
+                    || x.LowerLimit != y.LowerLimit || x.UpperLimit != y.UpperLimit
+                    || x.Unit != y.Unit || x.Waveform != y.Waveform
+                    || x.WaveformUnit != y.WaveformUnit || x.WaveformConfigSource != y.WaveformConfigSource
+                    || x.GroupLabel != y.GroupLabel || x.ValueSource != y.ValueSource
+                    || x.HideSpecRange != y.HideSpecRange || x.SpecText != y.SpecText)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>调整方案内模块顺序</summary>

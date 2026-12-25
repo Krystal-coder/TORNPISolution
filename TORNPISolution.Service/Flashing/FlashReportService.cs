@@ -59,7 +59,9 @@ namespace TORNPISolution.Service.Flashing
                 try
                 {
                     var full = Path.Combine(fontsDir, file);
-                    if (File.Exists(full)) FontManager.RegisterFont(File.OpenRead(full));
+                    if (!File.Exists(full)) continue;
+                    using var stream = File.OpenRead(full);
+                    FontManager.RegisterFont(stream);
                 }
                 catch
                 {
