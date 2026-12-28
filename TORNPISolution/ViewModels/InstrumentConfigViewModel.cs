@@ -55,7 +55,7 @@ namespace TORNPISolution.ViewModels
             new() { Key = "MassFlowController",  Name = "质量流量控制器",     Category = "测量仪器",  Icon = PackIconKind.Waves },
             new() { Key = "Simulator",           Name = "血压模拟仪",        Category = "血压模拟仪", Icon = PackIconKind.HeartPulse },
             new() { Key = "Aecg100",             Name = "AECG100 综合性能测试仪", Category = "多功能测试仪", Icon = PackIconKind.Pulse },
-            // 综测仪 / 蓝牙网关 / 读码器只服务单板工位，编辑入口在「配置→单板配置」的「工位仪器」页；此处再注册会出现同一份数组两个编辑入口
+            // 读码器的编辑入口在「配置→海康读码器配置」独立窗口；此处再注册会出现同一份数组两个编辑入口
             //new() { Key = "NfcReader",           Name = "NFC 读卡器",        Category = "NFC 读卡器", Icon = PackIconKind.NfcVariant },
             //new() { Key = "PowerSupply",         Name = "IT6411 直流电源",   Category = "直流电源",  Icon = PackIconKind.PowerPlug },
             //new() { Key = "Reserved",            Name = "预留设备",          Category = "预留",      Icon = PackIconKind.PlusBoxOutline }
@@ -239,8 +239,8 @@ namespace TORNPISolution.ViewModels
         }
 
         /// <summary>
-        /// 只落盘、不发"关窗"信号：单板配置页复用仪器配置写综测仪/网关/读码器，它有自己的关窗时机。
-        /// 两个窗口各持一份快照不会互抹：Save 内按字段合并，只回写本窗口真改过的项。
+        /// 只落盘、不发"关窗"信号：海康读码器配置窗复用仪器配置写读码器清单，它有自己的关窗时机。
+        /// 两扇窗都是模态、各自从盘上读一份快照，不会同时编辑。
         /// </summary>
         public bool SaveCore()
         {

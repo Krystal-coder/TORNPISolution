@@ -66,8 +66,8 @@ namespace TORNPISolution.Service.Devices
         /// <summary>0x60 采样帧解析结果（在读线程上触发，订阅方只许入队，不得直接碰界面）</summary>
         public event Action<AccelSample>? AccelSampleReceived;
 
-        /// <summary>0x8D 心电波形推送帧原帧（在读线程上触发，订阅方只许入队，不得直接碰界面）；解析成点由订阅方按自己的帧式做</summary>
-        public event Action<ProductProtocol.ParsedFrame>? EcgWaveFrameReceived;
+        /// <summary>每个通过 CRC 的原始帧（读线程上触发）：ECG 采集页按 07/13、05/93 等统一在这里收。</summary>
+        public event Action<ProductProtocol.ParsedFrame>? FrameReceived;
 
         public bool IsOpen { get; private set; }
 
@@ -265,7 +265,14 @@ namespace TORNPISolution.Service.Devices
         private void HandleFrame(ProductProtocol.ParsedFrame frame)
         {
             var handedToSubscriber = false;
+            if (FrameReceived != null)
+            {
+                FrameReceived(frame);
+                handedToSubscriber = true;
+            }
+
             if (frame.ControlCode == ProductProtocol.StartAccelSensor.Code
+                && frame.FunctionCode == ProductProtocol.FuncRead
                 && frame.Payload.Length >= ProductProtocol.AccelSamplePayloadBytes)
             {
                 var sample = ProductProtocol.ParseAccelSample(frame.Payload, DateTime.Now);
@@ -275,13 +282,6 @@ namespace TORNPISolution.Service.Devices
                     handedToSubscriber = true;
                 }
             }
-            else if (frame.ControlCode == ProductProtocol.PushEcgWave.Code
-                     && frame.FunctionCode == ProductProtocol.PushEcgWave.Func)
-            {
-                EcgWaveFrameReceived?.Invoke(frame);
-                handedToSubscriber = true;
-            }
-
             // 采样帧也照常喂等待者：点"启动传感器"后先到的可能直接是采样帧，那正是传感器起来了的证据
             // 已经上抛给采集侧的帧不能算丢：它照样进了表和 CSV，报成"丢弃"会把排障指向反方向
             if (!CompleteWaiter(frame) && !handedToSubscriber)

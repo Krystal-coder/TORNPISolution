@@ -1,0 +1,153 @@
+<Window x:Class="TORNPISolution.Views.BarcodeReaderConfigWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:viewModels="clr-namespace:TORNPISolution.ViewModels"
+        xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        mc:Ignorable="d"
+        Title="海康读码器配置" Width="1270" Height="580" MinWidth="1110" MinHeight="460"
+        Icon="/Images/logo.ico"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource Brush.Window.Background}"
+        FontFamily="Microsoft YaHei UI"
+        d:DataContext="{d:DesignInstance Type=viewModels:InstrumentConfigViewModel}">
+
+    <Window.Resources>
+        <Style x:Key="Style.HintWrap" TargetType="TextBlock" BasedOn="{StaticResource Style.Hint}">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="LineHeight" Value="16"/>
+        </Style>
+
+        <DataTemplate x:Key="Template.ReaderRow">
+            <Border BorderBrush="{StaticResource Brush.Panel.Border}" BorderThickness="0,0,0,1">
+                <Grid Margin="12,5">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="32"/>
+                        <ColumnDefinition Width="72"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="54"/>
+                        <ColumnDefinition Width="54"/>
+                        <ColumnDefinition Width="62"/>
+                        <ColumnDefinition Width="62"/>
+                        <ColumnDefinition Width="58"/>
+                        <ColumnDefinition Width="50"/>
+                        <ColumnDefinition Width="56"/>
+                        <ColumnDefinition Width="56"/>
+                        <ColumnDefinition Width="52"/>
+                    </Grid.ColumnDefinitions>
+                    <CheckBox HorizontalAlignment="Center" VerticalAlignment="Center"
+                              IsChecked="{Binding Enabled}"/>
+                    <TextBox Grid.Column="1" Margin="0,0,6,0" VerticalContentAlignment="Center"
+                             Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBox Grid.Column="2" Margin="0,0,6,0" VerticalContentAlignment="Center"
+                             Text="{Binding IpAddress, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBox Grid.Column="3" Margin="0,0,6,0" VerticalContentAlignment="Center"
+                             Text="{Binding Port, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBox Grid.Column="4" Margin="0,0,6,0" VerticalContentAlignment="Center"
+                             Text="{Binding TriggerPort, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBox Grid.Column="5" Margin="0,0,6,0" VerticalContentAlignment="Center"
+                             Text="{Binding TriggerText, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBox Grid.Column="6" Margin="0,0,6,0" VerticalContentAlignment="Center"
+                             Text="{Binding InteractionRequestText, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBox Grid.Column="7" VerticalContentAlignment="Center"
+                             Text="{Binding InteractionReplyText, UpdateSourceTrigger=PropertyChanged}"/>
+                    <CheckBox Grid.Column="8" HorizontalAlignment="Center" VerticalAlignment="Center"
+                              IsChecked="{Binding TriggerAppendNewLine}"/>
+                    <TextBox Grid.Column="9" Margin="0,0,6,0" VerticalContentAlignment="Center" TextAlignment="Center"
+                             ToolTip="本相机读到的第 1 个条码回填的烧录通道（1～8），默认按清单顺序 1、3、5、7"
+                             Text="{Binding FirstChannel, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBox Grid.Column="10" VerticalContentAlignment="Center" TextAlignment="Center"
+                             ToolTip="本相机读到的第 2 个条码回填的烧录通道（1～8），默认按清单顺序 2、4、6、8"
+                             Text="{Binding SecondChannel, UpdateSourceTrigger=PropertyChanged}"/>
+                    <Button Grid.Column="11" Content="交换" Padding="0" Height="24" FontSize="11"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource Style.ToolButton}"
+                            ToolTip="对调本相机的第1码通道和第2码通道"
+                            Click="SwapChannels_Click"/>
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid Margin="18,16,18,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="2,0,2,12">
+            <TextBlock Text="海康读码器配置" Style="{StaticResource Style.PanelTitle}"/>
+            <TextBlock Style="{StaticResource Style.SubText}" TextWrapping="Wrap" LineHeight="18" Margin="0,6,0,0"
+                       Text="海康 MV-ID 读码器：网口 TCP，相机当服务端，触发口发文本、结果口收条码。改动写进 instruments.json，不点保存就关窗不算数。"/>
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource Style.PanelCard}" Padding="4">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="14,10,14,4">
+                        <materialDesign:PackIcon Kind="QrcodeScan" Width="18" Height="18"
+                                                 Foreground="{StaticResource Brush.Primary}"
+                                                 VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <StackPanel>
+                            <TextBlock Text="海康 MV-ID 读码器" Style="{StaticResource Style.PanelTitle}"/>
+                            <TextBlock Text="网口 TCP · 相机当服务端，触发口发文本、结果口收条码"
+                                       Style="{StaticResource Style.SubText}" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <Grid Margin="12,8,12,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="32"/>
+                            <ColumnDefinition Width="72"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="54"/>
+                            <ColumnDefinition Width="54"/>
+                            <ColumnDefinition Width="62"/>
+                            <ColumnDefinition Width="62"/>
+                            <ColumnDefinition Width="58"/>
+                            <ColumnDefinition Width="50"/>
+                            <ColumnDefinition Width="56"/>
+                            <ColumnDefinition Width="56"/>
+                            <ColumnDefinition Width="52"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="启用" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
+                        <TextBlock Grid.Column="1" Text="位号" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
+                        <TextBlock Grid.Column="2" Text="IP 地址" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
+                        <TextBlock Grid.Column="3" Text="结果口" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
+                        <TextBlock Grid.Column="4" Text="触发口" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
+                        <TextBlock Grid.Column="5" Text="触发文本" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
+                        <TextBlock Grid.Column="6" Text="交互请求" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
+                        <TextBlock Grid.Column="7" Text="交互回复" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
+                        <TextBlock Grid.Column="8" Text="补换行" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}"/>
+                        <TextBlock Grid.Column="9" Text="第1码通道" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Column="10" Text="第2码通道" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Column="11" Text="对调" FontSize="11" Foreground="{StaticResource Brush.Text.Sub}">
+                            <TextBlock.ToolTip>点每行的「交换」按钮，一键把本相机的第1码通道和第2码通道对调</TextBlock.ToolTip>
+                        </TextBlock>
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Config.BarcodeReaders}"
+                                  ItemTemplate="{StaticResource Template.ReaderRow}"/>
+                    <TextBlock Margin="12,8,12,0" Style="{StaticResource Style.HintWrap}"
+                               Text="两个端口与两段文本要和相机侧的「TCP 服务器端协议」一致（默认结果口 2002、触发口 2001、文本 start）。右侧两列分别填本相机第 1、2 个条码回填的烧录通道（1～8），默认按清单顺序 1-2、3-4、5-6、7-8；相机左右顺序相反时点该行的「交换」按钮一键对调，也可直接手改（如相机2填 4、3）。每台读两个码，同一通道只能分给一台相机。"/>
+                    <Expander Margin="12,2,12,6" Header="更多说明" FontSize="11">
+                        <TextBlock Style="{StaticResource Style.HintWrap}" Margin="0,4,0,0"
+                                   Text="相机侧读码格式按 &lt;回车&gt;&lt;换行&gt;&lt;条码内容&gt;; 推送，一次触发推来几条就读几条。&#10;每台相机读取两个条码：第 1 个回填「第1码通道」，第 2 个回填「第2码通道」；两列都填才生效，任一格留空或超出 1～8 按默认顺序通道处理。&#10;交互两列对应相机侧的「TCP 服务器交互请求/回复文本」（默认 hello / world）；相机没启用交互就把请求列留空。&#10;触发文本默认补回车换行，相机改成严格比较时取消「补换行」。"/>
+                    </Expander>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <DockPanel Grid.Row="2" Margin="2,12,2,0" LastChildFill="False">
+            <TextBlock DockPanel.Dock="Left" Text="{Binding StatusText}" Style="{StaticResource Style.SubText}"
+                       VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="620" LineHeight="18"/>
+
+            <Button DockPanel.Dock="Right" Content="关闭" Style="{StaticResource Style.ToolButton}"
+                    Margin="10,0,0,0" Click="Close_Click" IsCancel="True"
+                    ToolTip="没点保存的改动不会落盘；重新打开这扇窗就是盘上的样子"/>
+            <Button DockPanel.Dock="Right" Content="保存" Style="{StaticResource Style.PrimaryButton}"
+                    Click="Save_Click"
+                    ToolTip="读码器清单写进 instruments.json；保存后烧录与扫码立即按新配置使用"/>
+        </DockPanel>
+    </Grid>
+</Window>

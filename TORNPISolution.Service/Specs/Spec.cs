@@ -25,7 +25,7 @@ namespace TORNPISolution.Service
         public const string ExpectedFirmwareVersion = "V0.1.0.TOR.P264501";
 
         public const string FirmwareStatus = "03-00";
-        /// <summary>模块目录：先整机工位、后单板工位，各自按书写顺序（顺序即新建方案时的默认顺序，可拖拽调整）；页面按模块自己的 Category 过滤，所以返回全量不影响左右两栏各只显示本类。新增模块在对应工位分部文件里写 Build 方法并加进那一份清单，别改本方法。</summary>
+        /// <summary>模块目录：仅整机工位，按书写顺序（顺序即新建方案时的默认顺序，可拖拽调整）。新增模块在整机分部文件里写 Build 方法并加进清单，别改本方法。</summary>
         public IReadOnlyList<TestModuleModel> GetAllModules()
         {
             _log.Info($"{DateTime.Now} Start calling the Spec.GetAllModules() method . {Environment.NewLine}");
@@ -33,7 +33,6 @@ namespace TORNPISolution.Service
             {
                 var list = new List<TestModuleModel>();
                 list.AddRange(BuildWholeMachineModules());
-                list.AddRange(BuildBoardModules());
                 VerifyAllModulesImplemented(list);
                 return list;
             }
@@ -63,9 +62,9 @@ namespace TORNPISolution.Service
 
         #region 书写辅助（对应模板的 TIName[j]=... 与 ResultName[k]/SpecMin[k]/SpecMax[k] 赋值）
 
-        /// <summary>新建一个测试模块（TI），返回模块对象供追加测试项；模块进入目录的顺序由各工位的清单方法决定。对应模板 TIName[j]/TIComments[j] 一行。图标走 PackIconKind 枚举名（与仪器导航的 DeviceNavItem.Icon 同一套），不要填码点。</summary>
-        private static TestModuleModel AddTI(string id, ModuleCategory category, string name, string description)
-            => new TestModuleModel { Id = id, Category = category, Name = name, Description = description };
+        /// <summary>新建一个测试模块（TI），返回模块对象供追加测试项；模块进入目录的顺序由清单方法决定。对应模板 TIName[j]/TIComments[j] 一行。图标走 PackIconKind 枚举名（与仪器导航的 DeviceNavItem.Icon 同一套），不要填码点。</summary>
+        private static TestModuleModel AddTI(string id, string name, string description)
+            => new TestModuleModel { Id = id, Name = name, Description = description };
 
         /// <summary>追加 A16 产品通讯初始化的三个通用通讯项：MAC 地址（读回不为空即合格）+ 嵌软版本（与 <see cref="ExpectedFirmwareVersion"/> 比对）+ 当前状态查询；仅本模块拥有，全方案只判定一次，其余模块不重复问询。</summary>
         private static void AddHandshakeItems(TestModuleModel ti)

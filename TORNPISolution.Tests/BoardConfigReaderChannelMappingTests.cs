@@ -8,9 +8,7 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
 using System.Xml.Linq;
-using TORNPISolution.Interface;
 using TORNPISolution.Share.Models;
-using TORNPISolution.Views;
 using Xunit;
 
 namespace TORNPISolution.Tests;
@@ -25,30 +23,32 @@ public class BoardConfigUiCollection
 public class BoardConfigReaderChannelMappingTests
 {
     [Fact]
-    public Task ReaderRowsShowFixedChannelPairsFromTheirContainerIndex() => RunStaAsync(async () =>
+    public Task ReaderRowsShowEditableFirstAndSecondChannel() => RunStaAsync(async () =>
     {
-        var xaml = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "TestData", "BoardConfigWindow.xaml"));
+        var xaml = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "TestData", "BarcodeReaderConfigWindow.xaml"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         var templateXml = xaml.Root!.Element(presentation + "Window.Resources")!
             .Elements(presentation + "DataTemplate")
             .Single(template => (string?)template.Attribute(XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml")) == "Template.ReaderRow");
-        foreach (var attribute in templateXml.Descendants().Attributes())
+        foreach (var attribute in templateXml.Descendants().Attributes().ToArray())
         {
+            if (attribute.Value.Contains("{StaticResource Style.ToolButton}", StringComparison.Ordinal)
+                || attribute.Value == "SwapChannels_Click")
+            {
+                attribute.Remove();
+                continue;
+            }
             attribute.Value = attribute.Value
-                .Replace("{StaticResource Brush.Panel.Border}", "LightGray", StringComparison.Ordinal)
-                .Replace(", Converter={StaticResource ReaderChannelConverter}", string.Empty, StringComparison.Ordinal);
+                .Replace("{StaticResource Brush.Panel.Border}", "LightGray", StringComparison.Ordinal);
         }
         var template = (DataTemplate)XamlReader.Parse(templateXml.ToString());
         var readers = new ItemsControl
         {
-            AlternationCount = 4,
             ItemTemplate = template,
             ItemsSource = new[]
             {
-                new HikBarcodeReaderSettings { Name = "读码器1" },
-                new HikBarcodeReaderSettings { Name = "读码器2" },
-                new HikBarcodeReaderSettings { Name = "读码器3" },
-                new HikBarcodeReaderSettings { Name = "读码器4" }
+                new HikBarcodeReaderSettings { Name = "读码器1", FirstChannel = 1, SecondChannel = 2 },
+                new HikBarcodeReaderSettings { Name = "读码器2", FirstChannel = 4, SecondChannel = 3 }
             }
         };
         var window = new Window
@@ -61,28 +61,28 @@ public class BoardConfigReaderChannelMappingTests
         window.Show();
         window.UpdateLayout();
 
-        var rows = Enumerable.Range(0, 4)
+        var rows = Enumerable.Range(0, 2)
             .Select(index => (ContentPresenter)readers.ItemContainerGenerator.ContainerFromIndex(index)!)
             .Select(container => Descendants<Border>(container)
                 .First(border => border.DataContext is HikBarcodeReaderSettings))
             .ToArray();
-        var texts = rows.Select(row =>
+        var boxes = rows.Select(row =>
         {
             var grid = (Grid)row.Child;
-            var text = Assert.Single(grid.Children.OfType<TextBlock>());
-            var source = text.GetBindingExpression(TextBlock.TextProperty)!.ParentBinding;
-            text.SetBinding(TextBlock.TextProperty, new Binding
-            {
-                Path = source.Path,
-                RelativeSource = source.RelativeSource,
-                Converter = new ReaderChannelConverter()
-            });
-            return text;
+            var textBoxes = grid.Children.OfType<TextBox>()
+                .Where(box => box.GetBindingExpression(TextBox.TextProperty) is not null)
+                .ToArray();
+            return textBoxes;
         }).ToArray();
         await Dispatcher.Yield(DispatcherPriority.DataBind);
-        var labels = texts.Select(text => text.Text).ToArray();
 
-        Assert.Equal(new[] { "通道1、2", "通道3、4", "通道5、6", "通道7、8" }, labels);
+        var channelBoxes = boxes.Select(row => row
+            .Where(box => box.GetBindingExpression(TextBox.TextProperty)!.ParentBinding.Path.Path
+                is nameof(HikBarcodeReaderSettings.FirstChannel) or nameof(HikBarcodeReaderSettings.SecondChannel))
+            .ToArray()).ToArray();
+        Assert.All(channelBoxes, row => Assert.Equal(2, row.Length));
+        Assert.Equal(new[] { "1", "2" }, channelBoxes[0].Select(box => box.Text));
+        Assert.Equal(new[] { "4", "3" }, channelBoxes[1].Select(box => box.Text));
         window.Close();
     });
 

@@ -231,10 +231,8 @@
                 <Setter Property="Margin" Value="0,0,0,3"/>
             </Style>
 
-            <!-- 测试明细表：整机页与单板页共用同一套
-                 这几个样式提到应用级而不是留在各页里：原先它们定义在 MainWindow 的窗口资源内，
-                 而单板页是个 UserControl——它解析自己那份 BAML 时还没有宿主，沿资源链拿不到窗口里的 key，
-                 想用同一套表格外观只能回到应用级资源 -->
+            <!-- 测试明细表样式：提到应用级而不是留在各窗口里，
+                 因为 UserControl 解析自己那份 BAML 时还没有宿主，沿资源链拿不到窗口资源里的 key -->
 
             <Style x:Key="Style.CellText" TargetType="TextBlock">
                 <Setter Property="VerticalAlignment" Value="Center"/>

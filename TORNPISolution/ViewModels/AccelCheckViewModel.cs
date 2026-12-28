@@ -92,7 +92,7 @@ namespace TORNPISolution.ViewModels
 
         // ==================== 界面状态 ====================
 
-        /// <summary>锁：整机/单板开新一轮前也问一句</summary>
+        /// <summary>串口占用锁：整机开新一轮前也问一句</summary>
         public bool IsPortBusy => _service.IsPortBusy;
 
         /// <summary>传感器还在推采样</summary>
@@ -193,14 +193,14 @@ namespace TORNPISolution.ViewModels
         public ICommand OpenFolderCommand { get; }
         public ICommand ToggleChartCommand { get; }
 
-        /// <summary>整机/单板那一轮在跑、或这一路正在后台收尾时，这个口不归本页</summary>
+        /// <summary>整机那一轮在跑、或这一路正在后台收尾时，这个口不归本页</summary>
         private bool CanUsePort() => !TestRunState.IsRunning && !_service.IsPortBusy;
 
         private async Task ConnectAsync()
         {
             if (!CanUsePort())
             {
-                HintText = "整机或单板那一轮还在跑（或这一路正在收尾），先等它把串口交出来再连";
+                HintText = "整机那一轮还在跑（或这一路正在收尾），先等它把串口交出来再连";
                 return;
             }
 

@@ -218,10 +218,10 @@
                                 <materialDesign:PackIcon Kind="LanConnect" Width="18" Height="18" Margin="0"/>
                             </MenuItem.Icon>
                         </MenuItem>
-                        <MenuItem Header="单板配置" Click="MenuBoardConfig_Click" Style="{StaticResource Style.Menu.SubItem}"
-                                  ToolTip="八条路各自的位号与跑不跑，以及单板工位的综测仪/蓝牙网关/读码器；本轮跑哪几项在旁边的「测试项」里勾">
+                        <MenuItem Header="海康读码器配置" Click="MenuBarcodeReaderConfig_Click" Style="{StaticResource Style.Menu.SubItem}"
+                                  ToolTip="海康 MV-ID 读码器（四台）：IP、结果口/触发口、触发与交互文本、烧录通道映射">
                             <MenuItem.Icon>
-                                <materialDesign:PackIcon Kind="DeveloperBoard" Width="18" Height="18" Margin="0"/>
+                                <materialDesign:PackIcon Kind="QrcodeScan" Width="18" Height="18" Margin="0"/>
                             </MenuItem.Icon>
                         </MenuItem>
                         <MenuItem Header="烧录配置" Click="MenuFlashingConfig_Click" Style="{StaticResource Style.Menu.SubItem}"
@@ -258,19 +258,6 @@
                             </MenuItem.Icon>
                         </MenuItem>
                     </MenuItem> 
-
-                    <MenuItem Header="测试项" Click="MenuBoardTestItems_Click"
-                          Style="{StaticResource MaterialDesignMenuItem}" Height="30"
-                          ToolTip="勾选单板工位本轮要跑的测试项（所有通道共用同一组，勾选项存在 board-test.json）">
-                        <MenuItem.Icon>
-                            <materialDesign:PackIcon Kind="FormatListChecks" Width="15" Height="15" Margin="0"/>
-                        </MenuItem.Icon>
-                        <MenuItem.HeaderTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding}" Margin="-20,0,0,0"/>
-                            </DataTemplate>
-                        </MenuItem.HeaderTemplate>
-                    </MenuItem>
 
                 </Menu>
 
@@ -959,11 +946,11 @@
         </Border>
         </Grid>
 
-        <!-- 单板工位 -->
-        <views:BoardChannelView DataContext="{Binding Board}"
-                                Visibility="{Binding DataContext.IsBoardPage,
-                                             RelativeSource={RelativeSource AncestorType=Window},
-                                             Converter={StaticResource BoolToVisibility}}"/>
+        <!-- 固件更新工位 -->
+        <views:FirmwareUpdateView DataContext="{Binding FirmwareUpdate}"
+                                  Visibility="{Binding DataContext.IsFirmwareUpdatePage,
+                                               RelativeSource={RelativeSource AncestorType=Window},
+                                               Converter={StaticResource BoolToVisibility}}"/>
 
         <!-- 烧录工位 -->
         <views:FlashingView DataContext="{Binding Flashing}"

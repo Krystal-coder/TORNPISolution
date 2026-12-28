@@ -73,8 +73,6 @@ namespace TORNPISolution
             services.AddSingleton<IInstrumentConfigService, InstrumentConfigService>();
             // 烧录工位配置：与测试工位的仪器清单各一份文件，互不影响
             services.AddSingleton<IFlashingConfigService, FlashingConfigService>();
-            // 单板工位运行配置（勾选项 + 通道参与）：单独一份 board-test.json
-            services.AddSingleton<IBoardTestConfigService, BoardTestConfigService>();
             // 烧录编排与记录：单例只持有配置服务与日志，每轮的状态在方法内自建，不跨轮残留
             services.AddSingleton<IFlashingService, FlashingService>();
             services.AddSingleton<IFlashingBarcodeService, FlashingBarcodeService>();
@@ -103,7 +101,7 @@ namespace TORNPISolution
             });
 
             services.AddTransient<FlashingViewModel>();
-            services.AddTransient<BoardChannelViewModel>();
+            services.AddTransient<FirmwareUpdateViewModel>();
             services.AddTransient<AccelCheckViewModel>();
             services.AddTransient<EcgCaptureViewModel>();
             services.AddTransient<MainViewModel>();

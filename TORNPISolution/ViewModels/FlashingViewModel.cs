@@ -60,8 +60,10 @@ namespace TORNPISolution.ViewModels
         /// <summary>PDF 报告页脚用的软件版本</summary>
         private static readonly string SoftwareVersion =
             $"TORNPISolution v{typeof(FlashingViewModel).Assembly.GetName().Version?.ToString(3) ?? "1.0"}";
+                // FinishRound 重入保护：防止同一轮收尾被触发两次而生成重复报告
+        private bool _finishingRound;
         // 一轮真正跑完（含写记录）后置位，关窗口时靠它等收尾
-        private TaskCompletionSource? _roundDone;
+        private TaskCompletionSource? _roundDone;
         // 已在等收尾：消息泵期间再进来一次（比如又点一次关闭）不能叠消息泵
         private bool _awaitingWrapUp;
         // 本轮此刻正在跑的段：单独动作一个、All 串行一个（一段跑完换下一个）、All 开时间切换两个同时在跑；没在跑时为空
@@ -707,7 +709,7 @@ namespace TORNPISolution.ViewModels
                 if (TestRunState.IsRunning)
                 {
                     StatusText = "测试运行中，不能开烧";
-                    _log.Warn("测试方案或单板轮次正在跑，忽略启动烧录轮的请求");
+                    _log.Warn("测试方案正在跑，忽略启动烧录轮的请求");
                     return;
                 }
 
@@ -905,7 +907,7 @@ namespace TORNPISolution.ViewModels
         {
             var reports = await RunPhaseAsync(phase, targets, ct).ConfigureAwait(false);
             foreach (var report in reports) _pending[(report.Action, report.Channel)] = report;
-            if (reports.Count > 0) _records.AppendRound(RoundId, reports, _roundBarcodes);   // 写盘在后台线程，不挡界面刷新
+            // CSV 落盘改到 FinishRound 统一做：保证烧录完（含取消/异常收尾）都能生成，避免某段抛异常时整份记录丢失
 
             // 段终值先刷到卡片上：并行时另一段的快照也在往同一张卡片走，抢在这一刻刷才看得见这一段的结论
             OnUi(FlushPending);
@@ -956,35 +958,45 @@ namespace TORNPISolution.ViewModels
             StatusText = "已请求停止本轮";
         }
 
-        private void FinishRound()
+                private void FinishRound()
         {
-            _flushTimer.Stop();
-            FlushPending();
-            _roundWatch?.Stop();
-            ExportRoundPdf();          // 卡片此刻是落定结果，先出报告再清条码
-            _roundTargets = Array.Empty<int>();
-            _roundCts?.Dispose();
-            _roundCts = null;
-            _roundBarcodes = null;
-
-            foreach (var card in Channels) card.IsBusy = false;
-            IsRunning = false;
-            FlashRunState.SetRunning(false);
-
-            // 一轮收完清条码：下一颗产品必须重新扫，上一颗的码不能带到下一颗上
-            if (_config.RequireBarcode)
+            // 防止同一轮收尾被触发两次：重复执行会生成重复的 CSV/PDF
+            if (_finishingRound) return;
+            _finishingRound = true;
+            try
             {
-                foreach (var card in Channels) card.Barcode = string.Empty;
+                _flushTimer.Stop();
+                FlushPending();
+                _roundWatch?.Stop();
+                ExportRoundCsv();          // 烧录完立刻生成 CSV（含取消/异常收尾）
+                ExportRoundPdf();          // 卡片此刻是落定结果，先出报告再清条码
+                _roundTargets = Array.Empty<int>();
+                _roundCts?.Dispose();
+                _roundCts = null;
+                _roundBarcodes = null;
+
+                foreach (var card in Channels) card.IsBusy = false;
+                IsRunning = false;
+                FlashRunState.SetRunning(false);
+
+                // 一轮收完清条码：下一颗产品必须重新扫，上一颗的码不能带到下一颗上
+                if (_config.RequireBarcode)
+                {
+                    foreach (var card in Channels) card.Barcode = string.Empty;
+                }
+
+                RecomputeSummary();
+                OnPropertyChanged(nameof(RoundElapsedText));
+                OnPropertyChanged(nameof(PhaseText));
             }
-
-            RecomputeSummary();
-            OnPropertyChanged(nameof(RoundElapsedText));
-            OnPropertyChanged(nameof(PhaseText));
-
-            // 上面收尾全部走完才放行关窗口的等待（中间任何一步抛异常也不能漏这一句）
-            _roundDone?.TrySetResult();
-            _roundDone = null;
-        }
+            finally
+            {
+                // 上面收尾全部走完才放行关窗口的等待（中间任何一步抛异常也不能漏这一句）
+                _roundDone?.TrySetResult();
+                _roundDone = null;
+                _finishingRound = false;
+            }
+        }
 
         /// <summary>
         /// 关窗口前调用：先请求停止，再泵送 UI 消息等本轮收尾（杀工具进程、关串口、写记录）跑完；等到超时也放行，不拦住用户。
@@ -1025,30 +1037,93 @@ namespace TORNPISolution.ViewModels
         /// 本轮结束后自动出一份 PDF 报告（工程详细版）：只把本轮实际参与通道的落定结果交给服务，写盘在后台线程，不挡界面收尾。
         /// 取的是卡片上的最新快照（FinishRound 已先 FlushPending），所以与界面看到的结论一致。
         /// </summary>
-        private void ExportRoundPdf()
+                private void ExportRoundPdf()
         {
-            if (_pdfReport == null || string.IsNullOrEmpty(RoundId)) return;
+            if (_pdfReport == null)
+            {
+                _log.Warn("烧录 PDF 未生成：报告服务未注入");
+                return;
+            }
+            if (string.IsNullOrEmpty(RoundId))
+            {
+                _log.Warn("烧录 PDF 未生成：本轮轮次号为空");
+                return;
+            }
+            // 只写本轮实际参与的通道；_roundTargets 为空说明本轮未正常开跑，不回退到勾选通道，避免把没跑的通道写进报告
+            if (_roundTargets.Count == 0)
+            {
+                _log.Warn("烧录 PDF 未生成：本轮没有参与通道");
+                return;
+            }
 
             try
             {
-                // 只写本轮实际参与的通道：单路烧录时别把其他已勾选但本轮没跑的卡当成跳过写进报告
                 var channels = Channels
                     .Where(c => _roundTargets.Contains(c.Channel))
                     .Select(BuildChannelReport)
                     .OfType<FlashChannelReport>()
                     .ToList();
-                if (channels.Count == 0) return;
+                if (channels.Count == 0)
+                {
+                    _log.Warn("烧录 PDF 未生成：本轮没有可写入的通道");
+                    return;
+                }
 
                 var report = new FlashRoundReport(
                     RoundId, _roundStartedAt, DateTime.Now, BuildRoundModeText(), SoftwareVersion, channels);
-                var service = _pdfReport;
-                _ = Task.Run(() => service.ExportRound(report));
+                _ = Task.Run(() => _pdfReport.ExportRound(report));
+                _log.Info($"烧录 PDF 已提交生成：轮次 {RoundId}，{channels.Count} 路");
             }
             catch (Exception ex)
             {
                 _log.Error($"组装烧录报告失败，不影响本轮结果：{ex.Message}");
             }
-        }
+        }
+
+        /// <summary>
+        /// 烧录结束后立刻生成当天的 CSV 记录：按本轮实际参与通道与显示的段各写一行，取消/异常收尾也能落盘。
+        /// </summary>
+                private void ExportRoundCsv()
+        {
+            if (string.IsNullOrEmpty(RoundId))
+            {
+                _log.Warn("烧录 CSV 未生成：本轮轮次号为空");
+                return;
+            }
+            // 只写本轮实际参与的通道；不回退到勾选通道，避免把没跑的通道写进记录
+            if (_roundTargets.Count == 0)
+            {
+                _log.Warn("烧录 CSV 未生成：本轮没有参与通道");
+                return;
+            }
+
+            try
+            {
+                var reports = new List<ChannelFlashReport>();
+                foreach (var card in Channels.Where(c => _roundTargets.Contains(c.Channel)))
+                {
+                    foreach (var row in card.Rows.Where(r => r.Visible))
+                    {
+                        var stage = row.Stage == FlashStage.Idle ? FlashStage.Skipped : row.Stage;
+                        reports.Add(new ChannelFlashReport(
+                            card.Channel, card.Name, row.PortLabel, row.Action, stage, row.Percent,
+                            row.Detail, null, row.Trace, TimeSpan.FromSeconds(row.ElapsedSeconds), row.RawLog.ToArray()));
+                    }
+                }
+
+                if (reports.Count == 0)
+                {
+                    _log.Warn("烧录 CSV 未生成：本轮没有可写入的通道");
+                    return;
+                }
+
+                _records.AppendRound(RoundId, reports, _roundBarcodes);
+            }
+            catch (Exception ex)
+            {
+                _log.Error($"烧录 CSV 生成失败，不影响本轮结果：{ex.Message}");
+            }
+        }
 
         /// <summary>把一张卡片的落定结果转成报告里的一路：本轮没显示的段不写，Idle 段按跳过记并写清原因</summary>
         private static FlashChannelReport? BuildChannelReport(FlashChannelCardViewModel card)

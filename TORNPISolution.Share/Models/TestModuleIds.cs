@@ -1,7 +1,7 @@
 namespace TORNPISolution.Share.Models
 {
     /// <summary>
-    /// 测试模块固定 Id。编号约定：A 前缀=整机工位模块（尾号沿用历史 M 编号，便于对照老日志），B 前缀=单板工位模块（单板自己连号）。
+    /// 测试模块固定 Id。编号约定：A 前缀=整机工位模块（尾号沿用历史 M 编号，便于对照老日志）。
     /// 类别不由前缀决定，以 <see cref="TestModuleModel.Category"/> 为准（Spec 目录声明），前缀只是给人看的命名约定。
     /// 已弃用的 M 编号仅存在于老方案文件，读入时按 M→A 映射一次（见 MainViewModel.LoadPlanWithName），内存里一律走新 Id。
     /// </summary>
@@ -69,20 +69,6 @@ namespace TORNPISolution.Share.Models
 
         /// <summary>气路泄露测试（BP-010：封堵毛细气孔后低压 50/高压 250 各稳压 3s 读起点、再保压 5s 读终点，起止差即泄气量；BPA700 静态压力序列 / 康伟达压力源直切）</summary>
         public const string AirPathLeakTest = "A22";
-
-        // ==================== 单板工位模块（B 前缀，自己连号） ====================
-
-        /// <summary>单板初始化仪器（内容同整机 A00：固高IO模块等硬件初始化；两工位各有独立治具与目录项，互不干扰）</summary>
-        public const string BoardInitInstruments = "B01";
-
-        /// <summary>单板产品条码获取（逐台读码器触发取码，一台收 SlotsPerReader 条）</summary>
-        public const string BoardBarcodeRead = "B02";
-
-        /// <summary>单板蓝牙功能测试（逐台网关先识别广播地址，再采信号强度取均值判定）</summary>
-        public const string BoardBluetoothTest = "B03";
-
-        /// <summary>单板综测仪上电（逐台综测仪逐通道缓输出到设定电压，回读通道电压与设定比对；跑完只断连接，输出保持）</summary>
-        public const string BoardPowerOn = "B04";
 
         /// <summary>
         /// 老编号兼容：把已弃用的 M 前缀转成同尾号的整机 A 前缀（M06→A06），其余原样返回；只服务读旧方案文件，保存时自然升级。

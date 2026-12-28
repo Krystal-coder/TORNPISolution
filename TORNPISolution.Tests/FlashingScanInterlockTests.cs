@@ -20,7 +20,7 @@ public class FlashingScanInterlockCollection
 public class FlashingScanInterlockTests
 {
     [Fact]
-    public Task ScanningBlocksBoardConfigurationBoardRunsAndWholeMachineRuns() => RunStaAsync(async () =>
+    public Task ScanningBlocksWholeMachineRuns() => RunStaAsync(async () =>
     {
         FlashRunState.SetRunning(false);
         TestRunState.SetRunning(false);
@@ -29,22 +29,14 @@ public class FlashingScanInterlockTests
             var release = new TaskCompletionSource<IReadOnlyList<BarcodeScanResult>>();
             var scanner = new BlockingScanner(release.Task);
             var flashing = Flashing(scanner);
-            var boardConfig = new BoardConfigService();
             var instruments = new InstrumentConfigService();
-            var board = Board(boardConfig, instruments);
             var moduleService = new ModuleService();
-            var main = CreateMain(flashing, board, moduleService, new TestItemService(), instruments);
+            var main = CreateMain(flashing, moduleService, new TestItemService(), instruments);
 
             flashing.RequireBarcode = true;
             foreach (var card in flashing.Channels.Skip(2)) card.Selected = false;
             flashing.StartRoundCommand.Execute(null);
             await scanner.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-
-            Assert.False(board.TryOpenConfig());
-            Assert.False(board.RunAllCommand.CanExecute(null));
-            board.RunAllCommand.Execute(null);
-            Assert.False(board.IsRunning);
-            Assert.Equal(0, boardConfig.SaveCount);
 
             main.PlanModules.Add(new TestModuleViewModel(moduleService.Modules[0]));
             main.RunOrStopCommand.Execute(null);
@@ -53,8 +45,6 @@ public class FlashingScanInterlockTests
 
             release.SetResult(Array.Empty<BarcodeScanResult>());
             await WaitUntil(() => !flashing.IsScanning);
-            Assert.True(board.TryOpenConfig());
-            Assert.True(board.RunAllCommand.CanExecute(null));
         }
         finally
         {
@@ -93,12 +83,8 @@ public class FlashingScanInterlockTests
         DispatchProxy.Create<IFlashRecordService, ServiceProxy>(),
         scanner);
 
-    private static BoardChannelViewModel Board(BoardConfigService config, InstrumentConfigService instruments)
-        => new(config, new ModuleService(), new TestItemService(), instruments);
-
     private static MainViewModel CreateMain(
         FlashingViewModel flashing,
-        BoardChannelViewModel board,
         ModuleService modules,
         TestItemService items,
         InstrumentConfigService instruments) => new(
@@ -107,7 +93,7 @@ public class FlashingScanInterlockTests
             new PlanService(),
             DispatchProxy.Create<IAppStateService, ServiceProxy>(),
             flashing,
-            board,
+            new FirmwareUpdateViewModel(),
             new AccelCheckViewModel(new AccelCheckService(instruments)),
             new EcgCaptureViewModel(new EcgCaptureService(instruments)),
             null!,
@@ -167,13 +153,6 @@ public class FlashingScanInterlockTests
         public void Save(FlashingConfig config) { }
     }
 
-    private sealed class BoardConfigService : IBoardTestConfigService
-    {
-        public int SaveCount { get; private set; }
-        public BoardTestConfig Load() => new();
-        public void Save(BoardTestConfig config) => SaveCount++;
-    }
-
     private sealed class InstrumentConfigService : IInstrumentConfigService
     {
         public InstrumentConnectionConfig Load() => new();
@@ -203,7 +182,7 @@ public class FlashingScanInterlockTests
         public Task<Dictionary<string, TestItemResult>> TestItemxx(
             int index, TestModuleModel module, Func<string, TestItemResult, Task>? onItemCompleted,
             CancellationToken token) => Task.FromResult(new Dictionary<string, TestItemResult>());
-        public void BeginPlanRun(IReadOnlyList<int>? slotScope = null) { }
+        public void BeginPlanRun() { }
         public bool ImplementsModule(string moduleId) => true;
     }
 

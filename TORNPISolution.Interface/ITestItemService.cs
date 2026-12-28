@@ -25,10 +25,8 @@ namespace TORNPISolution.Interface
         /// </summary>
         Task<Dictionary<string, TestItemResult>> TestItemxx(int index, TestModuleModel module, Func<string, TestItemResult, Task>? onItemCompleted, CancellationToken token);
 
-        /// <summary>
-        /// 方案开始执行前复位 <param name="slotScope">单板按通道跑时限定参与的测试槽位</param>
-        /// </summary>
-        void BeginPlanRun(IReadOnlyList<int>? slotScope = null);
+        /// <summary>方案开始执行前复位方案级状态</summary>
+        void BeginPlanRun();
 
         /// <summary>该模块 Id 在执行端有没有对应实现（只查分派表，不跑测试动作）</summary>
         bool ImplementsModule(string moduleId);

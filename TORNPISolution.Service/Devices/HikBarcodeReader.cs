@@ -13,8 +13,8 @@ namespace TORNPISolution.Service.Devices
     /// </summary>
     public class HikBarcodeReader : IBarcodeReader
     {
-        /// <summary>结果帧尾：读码格式里的结束符是分号，不是换行</summary>
-        private const string ResultTerminator = ";";
+        /// <summary>结果帧分隔符：海康相机用分号结尾，部分读码器按换行推送「通道号#条码」，三样都当帧尾</summary>
+        private static readonly char[] ResultDelimiters = { ';', '\r', '\n' };
 
         /// <summary>没读到时相机推的标志文本（相机侧「无码输出」默认写这个）</summary>
         private const string NoReadText = "NoRead";
@@ -32,6 +32,7 @@ namespace TORNPISolution.Service.Devices
         private TcpLineClient? _trigger;
         private TcpLineClient? _result;
         private bool _disposed;
+        private bool _singleConnection;
 
         /// <summary>这台相机是否需要交互握手：建链时探测定下来，不需要时每次触发省掉一次探测等待；真读到请求会重新置回 true</summary>
         private bool _interactionRequired = true;
@@ -55,11 +56,48 @@ namespace TORNPISolution.Service.Devices
                 return;
             }
 
+            // 结果口与触发口填同一个端口时，只用一条连接收发
+            if (_settings.Port == _settings.TriggerPort)
+            {
+                var only = new TcpLineClient(_settings.IpAddress, _settings.TriggerPort, _settings.ConnectTimeoutMs, _log);
+                try
+                {
+                    await only.ConnectAsync(ct).ConfigureAwait(false);
+                }
+                catch
+                {
+                    await CloseClientsAsync(only).ConfigureAwait(false);
+                    throw;
+                }
+                _trigger = only;
+                _result = only;
+                _singleConnection = true;
+                _interactionRequired = false;
+                _log.Info($"{_settings.Name} 已连接：收发共用 {only.Remote}");
+                return;
+            }
+
             var result = new TcpLineClient(_settings.IpAddress, _settings.Port, _settings.ConnectTimeoutMs, _log);
             var trigger = new TcpLineClient(_settings.IpAddress, _settings.TriggerPort, _settings.ConnectTimeoutMs, _log);
+            bool resultConnected = false;
             try
             {
                 await result.ConnectAsync(ct).ConfigureAwait(false);
+                resultConnected = true;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                await CloseClientsAsync(result).ConfigureAwait(false);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // 结果口连不上不直接判失败：有的读码器在触发口同一条连接上回结果，改由触发口收发
+                _log.Warn($"{_settings.Name} 结果口 {_settings.Port} 连接失败（{ex.Message}），改为在触发口 {_settings.TriggerPort} 收发");
+            }
+
+            try
+            {
                 await trigger.ConnectAsync(ct).ConfigureAwait(false);
             }
             catch
@@ -68,11 +106,24 @@ namespace TORNPISolution.Service.Devices
                 throw;
             }
 
-            _result = result;
             _trigger = trigger;
-            // 建链时就探一次：交互请求可能是连接级握手，不等它就只能等满一个触发周期
-            _interactionRequired = await HandshakeIfRequestedAsync(trigger, ct).ConfigureAwait(false);
-            _log.Info($"{_settings.Name} 已连接：结果 {result.Remote}，触发 {trigger.Remote}");
+            if (resultConnected)
+            {
+                _result = result;
+                _singleConnection = false;
+                // 建链时就探一次：交互请求可能是连接级握手，不等它就只能等满一个触发周期
+                _interactionRequired = await HandshakeIfRequestedAsync(trigger, ct).ConfigureAwait(false);
+                _log.Info($"{_settings.Name} 已连接：结果 {result.Remote}，触发 {trigger.Remote}");
+            }
+            else
+            {
+                await result.CloseAsync().ConfigureAwait(false);
+                result.Dispose();
+                _result = trigger;
+                _singleConnection = true;
+                _interactionRequired = false;
+                _log.Info($"{_settings.Name} 已连接：触发与结果共用 {trigger.Remote}");
+            }
         }
 
         public async Task CloseAsync()
@@ -81,7 +132,7 @@ namespace TORNPISolution.Service.Devices
             var result = _result;
             _trigger = null;
             _result = null;
-            await CloseClientsAsync(trigger, result).ConfigureAwait(false);
+            await CloseClientsAsync(trigger, ReferenceEquals(trigger, result) ? null : result).ConfigureAwait(false);
             _log.Info($"{_settings.Name} 两条连接已关闭");
         }
 
@@ -96,7 +147,7 @@ namespace TORNPISolution.Service.Devices
             {
                 DiscardPendingResults();
                 await trigger.SendAsync(_settings.TriggerText, _settings.TriggerAppendNewLine, ct).ConfigureAwait(false);
-                if (_interactionRequired)
+                if (_interactionRequired && !_singleConnection)
                 {
                     await HandshakeIfRequestedAsync(trigger, ct).ConfigureAwait(false);
                 }
@@ -138,7 +189,7 @@ namespace TORNPISolution.Service.Devices
                     return null;
                 }
 
-                var frame = await result.ReadFrameAsync(ResultTerminator, remainingMs, ct).ConfigureAwait(false);
+                var frame = await result.ReadAnyFrameAsync(ResultDelimiters, remainingMs, ct).ConfigureAwait(false);
                 if (frame == null)
                 {
                     return null;
@@ -233,7 +284,7 @@ namespace TORNPISolution.Service.Devices
             try
             {
                 // 释放阶段只能同步等待，给两条连接留出关闭时间
-                CloseClientsAsync(_trigger, _result).Wait(TimeSpan.FromSeconds(2));
+                CloseClientsAsync(_trigger, ReferenceEquals(_trigger, _result) ? null : _result).Wait(TimeSpan.FromSeconds(2));
             }
             catch { /* 释放阶段忽略 */ }
 

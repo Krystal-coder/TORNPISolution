@@ -62,24 +62,11 @@ namespace TORNPISolution.Service
         /// </summary>
         private bool? _productCommOk;
 
-        /// <summary>复位方案级状态（MainViewModel.RunPlan 开始时调用）：产品通讯状态回到“初始化模块未执行”，并清掉槽位范围以免上一轮单板通道范围渗入整机方案</summary>
-        public void BeginPlanRun(IReadOnlyList<int>? slotScope = null)
+        /// <summary>复位方案级状态（MainViewModel.RunPlan 开始时调用）：产品通讯状态回到“初始化模块未执行”</summary>
+        public void BeginPlanRun()
         {
             _productCommOk = null;
-            _slotScope = slotScope is { Count: > 0 } ? slotScope.ToHashSet() : null;
         }
-
-        /// <summary>
-        /// 单板“只跑这几路”的作用范围：null 表示整批（所有已启用的槽位）。
-        /// </summary>
-        private HashSet<int>? _slotScope;
-
-        /// <summary>这个槽位在本轮范围内吗（没限范围就全算）</summary>
-        private bool InSlotScope(int slot) => _slotScope == null || _slotScope.Contains(slot);
-
-        /// <summary>把算出来的槽位清单按本轮范围筛一遍：单板右键“只跑通道 3”时，其余七路不驱动也不上报</summary>
-        private List<T> WithinSlotScope<T>(IEnumerable<T> rows, Func<T, int> slotOf)
-            => _slotScope == null ? rows.ToList() : rows.Where(r => InSlotScope(slotOf(r))).ToList();
 
         /// <summary>
         /// 按方案序号执行测试模块：按 module.Id 分派到对应模块方法，一次执行完整流程，返回该模块全部测试项结果（测试项名称 → 测试值/动态规格）。
@@ -134,10 +121,6 @@ namespace TORNPISolution.Service
             string moduleId, TestItemResultCollector collector, CancellationToken token) => moduleId switch
         {
             TestModuleIds.InitInstruments => (nameof(InitInstrumentsModule), () => InitInstrumentsModule(collector, token), null),
-            TestModuleIds.BoardInitInstruments => (nameof(BoardInitInstrumentsModule), () => BoardInitInstrumentsModule(collector, token), null),
-            TestModuleIds.BoardBarcodeRead => (nameof(BoardBarcodeModule), () => BoardBarcodeModule(collector, token), null),
-            TestModuleIds.BoardBluetoothTest => (nameof(BoardBluetoothModule), () => BoardBluetoothModule(collector, token), null),
-            TestModuleIds.BoardPowerOn => (nameof(BoardPowerOnModule), () => BoardPowerOnModule(collector, token), null),
             TestModuleIds.BpDeviceInit => (nameof(BpDeviceInitModule), () => BpDeviceInitModule(collector, token), _ => BpDeviceInitFailedAsync(collector)),
             TestModuleIds.NfcFunctionTest => (nameof(NfcFunctionModule), () => NfcFunctionModule(collector, token), null),
             TestModuleIds.BpAccuracyTest => (nameof(BpAccuracyTestModule), () => BpAccuracyTestModule(collector, token), null),

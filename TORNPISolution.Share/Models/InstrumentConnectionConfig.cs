@@ -62,41 +62,13 @@ namespace TORNPISolution.Share.Models
         /// <summary>电子负载（预留，默认禁用）</summary>
         public SerialLinkSettings ElectronicLoad { get; set; } = new();
 
-        // ==================== 单板工位仪器（都是网口，台数写在清单里，用不到的把 Enabled 关掉） ====================
-
-        /// <summary>
-        /// CRY5242/5243 四通道电流电压综测仪清单：Port 填通道 A 的端口，B/C/D 依次 +1（5025~5028）。
-        /// 清单顺序即供电槽位顺序（仅 Enabled 行参与编号），每台按硬件固定的四个通道连着占四项。
-        /// </summary>
-        public List<Cry5242Settings> Cry5242Testers { get; set; } = new()
-        {
-            new() { Name = "综测仪1", IpAddress = "169.254.1.32", Port = 5025 },
-            new() { Name = "综测仪2", IpAddress = "169.254.1.33", Port = 5025 },
-        };
-
-        /// <summary>
-        /// 研为 EW-DTU09 蓝牙网关清单：每台一个 IP:端口，一条 AT 指令连接；端口为网关自身的 TCP 端口，不固定，以网关上位配置为准。
-        /// 清单顺序即槽位顺序（仅 Enabled 行参与编号），一项对应一个地址与一个信号强度。
-        /// </summary>
-        public List<BluetoothGatewaySettings> BluetoothGateways { get; set; } = new()
-        {
-            new() { Name = "网关1", IpAddress = "192.168.1.101", Port = 8080 },
-            new() { Name = "网关2", IpAddress = "192.168.1.102", Port = 8080 },
-            new() { Name = "网关3", IpAddress = "192.168.1.103", Port = 8080 },
-            new() { Name = "网关4", IpAddress = "192.168.1.104", Port = 8080 },
-            new() { Name = "网关5", IpAddress = "192.168.1.105", Port = 8080 },
-            new() { Name = "网关6", IpAddress = "192.168.1.106", Port = 8080 },
-            new() { Name = "网关7", IpAddress = "192.168.1.107", Port = 8080 },
-            new() { Name = "网关8", IpAddress = "192.168.1.108", Port = 8080 },
-        };
-
-        /// <summary>海康 MV-ID 读码器清单：触发端口与结果端口各一条连接，参数须与相机侧一致；清单顺序即槽位顺序（仅 Enabled 行参与编号），每台按 SlotsPerReader 连着占几个槽位</summary>
+        /// <summary>海康 MV-ID 读码器清单：触发端口与结果端口各一条连接，参数须与相机侧一致；烧录每台读两个码，分别回填各自配置的烧录通道（默认按清单顺序 1-2、3-4、5-6、7-8）</summary>
         public List<HikBarcodeReaderSettings> BarcodeReaders { get; set; } = new()
         {
-            new() { Name = "读码器1", IpAddress = "192.168.1.16", Port = 2002 },
-            new() { Name = "读码器2", IpAddress = "192.168.1.17", Port = 2002 },
-            new() { Name = "读码器3", IpAddress = "192.168.1.18", Port = 2002 },
-            new() { Name = "读码器4", IpAddress = "192.168.1.19", Port = 2002 },
+            new() { Name = "读码器1", IpAddress = "192.168.1.16", Port = 2002, FirstChannel = 1, SecondChannel = 2 },
+            new() { Name = "读码器2", IpAddress = "192.168.1.17", Port = 2002, FirstChannel = 3, SecondChannel = 4 },
+            new() { Name = "读码器3", IpAddress = "192.168.1.18", Port = 2002, FirstChannel = 5, SecondChannel = 6 },
+            new() { Name = "读码器4", IpAddress = "192.168.1.19", Port = 2002, FirstChannel = 7, SecondChannel = 8 },
         };
 
         /// <summary>当前启用血压模拟仪的测试参数：康伟达读康伟达节点，BPA700/未选择读 BPA700 节点；测试模块（A03/A04/A05 等）统一从这里取参</summary>

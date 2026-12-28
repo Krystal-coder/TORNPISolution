@@ -1,11 +1,10 @@
 using TORNPISolution.Interface;
-using TORNPISolution.Share.Enum;
 using TORNPISolution.Share.Models;
 
 namespace TORNPISolution.Service
 {
     /// <summary>
-    /// Spec 分部：整机工位（Category=WholeMachine）
+    /// Spec 分部：整机工位目录
     /// </summary>
     public partial class Spec
     {
@@ -40,7 +39,7 @@ namespace TORNPISolution.Service
         //======================================A00-----------初始化仪器
         private static TestModuleModel BuildInitInstruments()
         {
-            var ti = AddTI(TestModuleIds.InitInstruments, ModuleCategory.WholeMachine, "初始化仪器",
+            var ti = AddTI(TestModuleIds.InitInstruments, "初始化仪器",
                 "初始化固高IO等硬件");
 
             AddResult(ti, name: SpecItems.GenIoInit,
@@ -55,7 +54,7 @@ namespace TORNPISolution.Service
         // 其余模块不再重复问询，产品可用性以本模块握手记录为准
         private static TestModuleModel BuildProductCommInit()
         {
-            var ti = AddTI(TestModuleIds.ProductCommInit, ModuleCategory.WholeMachine, "产品通讯初始化",
+            var ti = AddTI(TestModuleIds.ProductCommInit, "产品通讯初始化",
                 "进入产测模式（防休眠），读回 MAC、嵌软版本与当前状态");
 
             AddHandshakeItems(ti);
@@ -67,7 +66,7 @@ namespace TORNPISolution.Service
         // BPA700 初始化时同时下发 Category/压力单位/袖带容量三项设置（默认 Adult/mmHg/500ml）
         private static TestModuleModel BuildBpDeviceInit()
         {
-            var ti = AddTI(TestModuleIds.BpDeviceInit, ModuleCategory.WholeMachine, "血压仪初始化连接",
+            var ti = AddTI(TestModuleIds.BpDeviceInit, "血压仪初始化连接",
                 "初始化配置里选中的血压模拟仪");
 
             AddResult(ti, name: SpecItems.BpSimulatorInit,
@@ -80,7 +79,7 @@ namespace TORNPISolution.Service
         //======================================A02-----------NFC功能测试
         private static TestModuleModel BuildNfcFunctionTest()
         {
-            var ti = AddTI(TestModuleIds.NfcFunctionTest, ModuleCategory.WholeMachine, "NFC功能测试",
+            var ti = AddTI(TestModuleIds.NfcFunctionTest, "NFC功能测试",
                 "读设备 NFC 标签，写入并验证 MAC 信息");
 
             AddResult(ti, name: SpecItems.NfcTagDetect,
@@ -104,7 +103,7 @@ namespace TORNPISolution.Service
         //       -> 启动后应为 03 01（测量中）、停止后应为 03 00（待机）。整机自带气源，不驱动血压模拟仪。
         private static TestModuleModel BuildBpAccuracyTest()
         {
-            var ti = AddTI(TestModuleIds.BpAccuracyTest, ModuleCategory.WholeMachine, "测试启动与停止功能",
+            var ti = AddTI(TestModuleIds.BpAccuracyTest, "测试启动与停止功能",
                 "短按启动键与停止键，按设备端状态判定");
 
             AddResult(ti, name: SpecItems.Bp001KeyStart,
@@ -122,7 +121,7 @@ namespace TORNPISolution.Service
         private TestModuleModel BuildPressureControlTest()
         {
             var pc = GetPressureControlParams();
-            var ti = AddTI(TestModuleIds.PressureControlTest, ModuleCategory.WholeMachine, "压力控制功能测试",
+            var ti = AddTI(TestModuleIds.PressureControlTest, "压力控制功能测试",
                 "最高充气压力、匀速与快速放气、过压保护，按产品回读压力判定");
 
             AddResult(ti, name: SpecItems.Bp006MaxInflatePressure,
@@ -153,7 +152,7 @@ namespace TORNPISolution.Service
         //       -> 全部测试项结束后关闭压力传感器（0x67）。逐点判定：|稳压值-校准点| ≤1.5mmHg 且校准有 ACK。
         private TestModuleModel BuildProductStaticPressureCalibration()
         {
-            var ti = AddTI(TestModuleIds.ProductStaticPressureCalibration, ModuleCategory.WholeMachine, "产品静态压力校准",
+            var ti = AddTI(TestModuleIds.ProductStaticPressureCalibration, "产品静态压力校准",
                 "模拟仪逐点稳压后下发校准，结束关闭压力传感器");
 
             AddResult(ti, name: SpecItems.PcalStartSensor,
@@ -188,7 +187,7 @@ namespace TORNPISolution.Service
         private TestModuleModel BuildDeflateRateTest()
         {
             var ap = GetAirPathParams();
-            var ti = AddTI(TestModuleIds.DeflateRateTest, ModuleCategory.WholeMachine, "放气速率测试",
+            var ti = AddTI(TestModuleIds.DeflateRateTest, "放气速率测试",
                 "仪器充气到 230 记 t1、缓降到 40 记 t2，两段时长由仪器上报（BPA700 过压测试 / 康伟达压力源+慢释阀）");
 
             // 两项的实测值是同一时长（单位 s），测试值与仪器列同值；该点 0x76 采样压力与仪器均值读回落在子表行（测试值列文本优先，写成项文本会顶掉判定用的时长）
@@ -213,7 +212,7 @@ namespace TORNPISolution.Service
         private TestModuleModel BuildAirPathLeakTest()
         {
             var ap = GetAirPathParams();
-            var ti = AddTI(TestModuleIds.AirPathLeakTest, ModuleCategory.WholeMachine, "气路泄露测试",
+            var ti = AddTI(TestModuleIds.AirPathLeakTest, "气路泄露测试",
                 "封堵气孔后低压 50、高压 250 两段各读起止压力，起止差值判气路泄露（BPA700 静态压力序列 / 康伟达压力源直切）");
 
             AddResult(ti, name: SpecItems.Leak010LowStart,
@@ -248,7 +247,7 @@ namespace TORNPISolution.Service
         // 加载方案/打开模块库/点运行时 MainViewModel 会重建目录，改点无需重启。
         private TestModuleModel BuildBpStaticAccuracyTest()
         {
-            var ti = AddTI(TestModuleIds.BpStaticAccuracyTest, ModuleCategory.WholeMachine, "血压静态压力精度测试",
+            var ti = AddTI(TestModuleIds.BpStaticAccuracyTest, "血压静态压力精度测试",
                 "逐点静态加压，一点一项，产品上报值与仪器稳压值的误差落在 ±0.5mmHg 内");
 
             foreach (var value in GetStaticPressurePoints())
@@ -280,7 +279,7 @@ namespace TORNPISolution.Service
             if (groups.Count == 0)
                 _log.Warn("A06 目录构建：血压压力组未勾选任何行，BP-004 项清单为空（配置→动态血压→BP-004 压力组）");
 
-            var ti = AddTI(TestModuleIds.BpDynamicAccuracyTest, ModuleCategory.WholeMachine, "血压动态压力精度测试",
+            var ti = AddTI(TestModuleIds.BpDynamicAccuracyTest, "血压动态压力精度测试",
                 "多组压力各重复设定轮数，逐轮偏差 ≤2mmHg；2 轮起加一项组内标准差（样本标准差 s，极差只展示）");
 
             foreach (var (sys, dia, hr) in groups)
@@ -314,7 +313,7 @@ namespace TORNPISolution.Service
             if (heartRates.Count == 0)
                 _log.Warn("A21 目录构建：心率点未勾选任何行，BP-005 项清单为空（配置→动态血压→BP-005 心率点）");
 
-            var ti = AddTI(TestModuleIds.BpHeartRateAccuracyTest, ModuleCategory.WholeMachine, "血压心率精度及重复性测试",
+            var ti = AddTI(TestModuleIds.BpHeartRateAccuracyTest, "血压心率精度及重复性测试",
                 "一组压力多档心率，逐轮判偏差；均值与极差只展示不判定");
 
             foreach (var hr in heartRates)
@@ -339,7 +338,7 @@ namespace TORNPISolution.Service
         //======================================A07-----------AECG100 初始化连接
         private static TestModuleModel BuildAecg100Init()
         {
-            var ti = AddTI(TestModuleIds.Aecg100Init, ModuleCategory.WholeMachine, "AECG100初始化连接",
+            var ti = AddTI(TestModuleIds.Aecg100Init, "AECG100初始化连接",
                 "初始化并连接 AECG100 综合性能测试仪");
 
             AddResult(ti, name: SpecItems.Aecg100InitConnection,
@@ -361,7 +360,7 @@ namespace TORNPISolution.Service
         //======================================A08-----------ECG 采集与启动（ECG-001/002）
         private static TestModuleModel BuildEcgAcquisitionTest()
         {
-            var ti = AddTI(TestModuleIds.EcgAcquisitionTest, ModuleCategory.WholeMachine, "ECG采集与启动",
+            var ti = AddTI(TestModuleIds.EcgAcquisitionTest, "ECG采集与启动",
                 "仪器输出 ECG 波形验证测量启动，读产品导联状态判脱落");
 
             AddResult(ti, name: SpecItems.Ppg1R525PresenceCheck,
@@ -387,7 +386,7 @@ namespace TORNPISolution.Service
         private TestModuleModel BuildEcgHeartRateTest()
         {
             var hrTol = GetAecgParams().HeartRateTolerance;
-            var ti = AddTI(TestModuleIds.EcgHeartRateTest, ModuleCategory.WholeMachine, "ECG心率监测",
+            var ti = AddTI(TestModuleIds.EcgHeartRateTest, "ECG心率监测",
                 "多档心率逐档输出，产品回读心率与设定值比偏差");
 
             AddResult(ti, name: SpecItems.Ecg004HeartRateAccuracy,
@@ -410,7 +409,7 @@ namespace TORNPISolution.Service
 
             var discard = cfg.Ecg009DiscardSeconds > 0 ? cfg.Ecg009DiscardSeconds : 20;
             var record = cfg.Ecg009RecordSeconds > 0 ? cfg.Ecg009RecordSeconds : 60;
-            var ti = AddTI(TestModuleIds.EcgSignalQualityTest, ModuleCategory.WholeMachine, "ECG动态范围和线性",
+            var ti = AddTI(TestModuleIds.EcgSignalQualityTest, "ECG动态范围和线性",
                 $"{amplitudes.Count} 幅度档 × {offsets.Count} 偏置档，一点一项比对回读波形幅度");
 
             ti.Overview = new WaveformOverviewProfile
@@ -447,7 +446,7 @@ namespace TORNPISolution.Service
         private TestModuleModel BuildPpgHeartRateTest()
         {
             var hrTol = GetAecgParams().PpgHeartRateTolerance;
-            var ti = AddTI(TestModuleIds.PpgHeartRateTest, ModuleCategory.WholeMachine, "PPG脉搏率模拟测试",
+            var ti = AddTI(TestModuleIds.PpgHeartRateTest, "PPG脉搏率模拟测试",
                 "脉搏率精度，产品回读比对（需 PPG-1R-525 绿光模块在位）");
 
             AddResult(ti, name: SpecItems.Ppg1R525PresenceCheck,
@@ -464,7 +463,7 @@ namespace TORNPISolution.Service
         //======================================A12-----------SpO2 测量模块（需 PPG-2R-940 红光+红外模块）
         private static TestModuleModel BuildSpo2MeasurementTest()
         {
-            var ti = AddTI(TestModuleIds.Spo2MeasurementTest, ModuleCategory.WholeMachine, "SpO2测量模块",
+            var ti = AddTI(TestModuleIds.Spo2MeasurementTest, "SpO2测量模块",
                 "测量启停、手指脱落检测、低氧报警（需 PPG-2R-940 红光+红外模块在位）");
 
             AddResult(ti, name: SpecItems.Ppg2R940PresenceCheck,
@@ -492,7 +491,7 @@ namespace TORNPISolution.Service
         private TestModuleModel BuildSpo2AccuracyTest()
         {
             var cfg = GetAecgParams();
-            var ti = AddTI(TestModuleIds.Spo2AccuracyTest, ModuleCategory.WholeMachine, "SpO2精度检测",
+            var ti = AddTI(TestModuleIds.Spo2AccuracyTest, "SpO2精度检测",
                 "血氧饱和度、脉搏率、低氧范围三项精度（需 PPG-2R-940 红光+红外模块在位）");
 
             AddResult(ti, name: SpecItems.Spo2004SaturationAccuracy,
@@ -515,7 +514,7 @@ namespace TORNPISolution.Service
         // PI（灌注指数）幅度控制与环境光控制暂未具备自动化条件，三项为预留不判定项（模块执行时报“预留（不判定）”）。
         private static TestModuleModel BuildSpo2PerfusionTest()
         {
-            var ti = AddTI(TestModuleIds.Spo2PerfusionTest, ModuleCategory.WholeMachine, "SpO2灌注与抗干扰测试",
+            var ti = AddTI(TestModuleIds.Spo2PerfusionTest, "SpO2灌注与抗干扰测试",
                 "弱灌注能力与提示、环境光抗干扰（三项暂不判定，执行时报预留）");
 
             AddResult(ti, name: SpecItems.Spo2008WeakPerfusion,
@@ -534,7 +533,7 @@ namespace TORNPISolution.Service
         //======================================A15-----------充电测试
         private static TestModuleModel BuildChargingTest()
         {
-            var ti = AddTI(TestModuleIds.ChargingTest, ModuleCategory.WholeMachine, "充电测试",
+            var ti = AddTI(TestModuleIds.ChargingTest, "充电测试",
                 "读充电状态、当前电量与电池百分比");
 
             AddResult(ti, name: SpecItems.ChargingStatus,

@@ -1,5 +1,3 @@
-using TORNPISolution.Share.Enum;
-
 namespace TORNPISolution.Share.Models
 {
     /// <summary>
@@ -9,9 +7,6 @@ namespace TORNPISolution.Share.Models
     {
         /// <summary>模块唯一标识</summary>
         public string Id { get; set; } = string.Empty;
-
-        /// <summary>所属工位类别（整机/单板）：由 Spec 目录声明，模块库页面按它过滤，一份方案不跨类混装</summary>
-        public ModuleCategory Category { get; set; } = ModuleCategory.WholeMachine;
 
         /// <summary>模块名称，如 "电压测试"</summary>
         public string Name { get; set; } = string.Empty;

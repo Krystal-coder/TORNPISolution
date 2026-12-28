@@ -13,8 +13,8 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\TORNPISolution\Views\BoardConfigWindow.xaml"
-          Link="TestData\BoardConfigWindow.xaml"
+    <None Include="..\TORNPISolution\Views\BarcodeReaderConfigWindow.xaml"
+          Link="TestData\BarcodeReaderConfigWindow.xaml"
           CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\TORNPISolution\Views\FlashingView.xaml"
           Link="TestData\FlashingView.xaml"

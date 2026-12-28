@@ -16,76 +16,65 @@ namespace TORNPISolution.ViewModels
 
     /// <summary>
     /// 波形页一路通道的视图状态：坐标轴、显示序列、跟随/框选与读数文案。
-    /// ADC 与电压两路共用宿主里的一份采样缓冲和一条采样序号，两路只是各取一个字段、各调各的量程。
-    /// 横轴单位是采样序号（÷ 采样率 = 秒），改窗口宽度只换可视区间，不动数据本身。
+    /// 两路共用宿主里的一份采样序号（X = 全局采样序号，÷ 采样率 = 秒），各取一个字段、各调各的量程。
     /// </summary>
     public sealed class EcgTraceChannel : ViewModelBase
     {
-        /// <summary>默认横轴窗口宽度（秒）：初始与「重置缩放」都回到这里</summary>
         private const double DefaultWindowSeconds = 12;
-
-        /// <summary>视图内最多画多少个点：超过就走 min-max 降采样，保留波峰波谷</summary>
         private const int MaxDisplayPoints = 3_000;
-
-        /// <summary>缩放后横轴跨度的下限与上限（采样点）：再小看不清单个波，再大等于把整段历史塞进一屏</summary>
         private const double MinXSpanPoints = 25;
         private const double MaxXSpanPoints = 900_000;
-
-        /// <summary>缩小后纵轴跨度上限：超过这一档认为量程已经没有意义</summary>
         private const double MaxYSpan = 10_000_000;
-
-        /// <summary>每按一次放大/缩小的跨度系数：0.8 收、1.25 放，互为倒数所以连按能回到原样</summary>
         private const double ZoomInFactor = 0.8;
         private const double ZoomOutFactor = 1.25;
 
         private readonly EcgCaptureViewModel _host;
         private readonly EcgTraceStyle _style;
-        private readonly int _sampleRateHz;
         private double _lastAppliedMinLimit = double.NaN;
         private double _lastAppliedMaxLimit = double.NaN;
-
-        /// <summary>下一次过泵跳过漂移检测：轴键刚把横轴拨回尾部，此时轴限与上次记录的差是自己造成的</summary>
         private bool _skipDriftCheck;
         private double _lastViewMin = double.NaN;
         private double _lastViewMax = double.NaN;
         private int _lastViewCount = -1;
-        private long _lastViewFirst = -1;
+        private double _lastViewLastX = double.NaN;
 
-        public EcgTraceChannel(EcgCaptureViewModel host, EcgTraceStyle style, int sampleRateHz,
-                               Func<EcgWavePoint, double> value)
+        public EcgTraceChannel(EcgCaptureViewModel host, EcgTraceStyle style, Func<EcgSample, double> value)
         {
             _host = host;
             _style = style;
-            _sampleRateHz = sampleRateHz;
             Value = value;
 
             Title = style.Title;
             UnitLabel = style.UnitLabel;
 
             Points = new RangeObservableCollection<ObservablePoint>();
+            MarkPoints = new RangeObservableCollection<ObservablePoint>();
             Series = new ISeries[]
             {
                 new LineSeries<ObservablePoint>
                 {
                     Values = Points,
+                    EnableNullSplitting = true,
+                    LineSmoothness = 0f,
                     Stroke = new SolidColorPaint(style.Stroke) { StrokeThickness = 1.5f },
                     Fill = null,
                     GeometrySize = 0,
                     AnimationsSpeed = TimeSpan.Zero
+                },
+                new ScatterSeries<ObservablePoint>
+                {
+                    Values = MarkPoints,
+                    GeometrySize = 10,
+                    Fill = new SolidColorPaint(SKColors.Orange),
+                    Stroke = null,
+                    AnimationsSpeed = TimeSpan.Zero
                 }
             };
 
-            XAxes = new[]
-            {
-                BuildAxis("时间 (s)", 0.2,
-                          v => (v / sampleRateHz).ToString("F1", CultureInfo.InvariantCulture) + " s",
-                          0, DefaultWindowSeconds * sampleRateHz)
-            };
+            XAxes = new[] { BuildAxis("时间 (s)", 0.2, v => (v / _host.SampleRateHz).ToString("F2", CultureInfo.InvariantCulture) + " s", 0, DefaultWindowSeconds * 500) };
             YAxes = new[]
             {
-                BuildAxis(style.Title, 0.5,
-                          v => v.ToString(style.AxisLabelFormat, CultureInfo.InvariantCulture),
-                          style.YMin, style.YMax)
+                BuildAxis(style.Title, 0.5, v => v.ToString(style.AxisLabelFormat, CultureInfo.InvariantCulture), style.YMin, style.YMax)
             };
 
             WindowText = DefaultWindowSeconds.ToString("F1", CultureInfo.InvariantCulture);
@@ -102,30 +91,21 @@ namespace TORNPISolution.ViewModels
         }
 
         public string Title { get; }
-
         public string UnitLabel { get; }
-
-        /// <summary>本通道取缓冲点里的哪一路（界面层按它做降采样与区间统计）</summary>
-        public Func<EcgWavePoint, double> Value { get; }
-
+        public Func<EcgSample, double> Value { get; }
         public RangeObservableCollection<ObservablePoint> Points { get; }
-
+        public RangeObservableCollection<ObservablePoint> MarkPoints { get; }
         public ISeries[] Series { get; }
-
         public Axis[] XAxes { get; }
-
         public Axis[] YAxes { get; }
 
-        /// <summary>窗口宽度（秒）的界面文本：与纵轴上下限一样按字符串收，填错能在「应用」里说清楚，缩放键回写时也走这里</summary>
         public string WindowText
         {
             get => _windowText;
             set => SetProperty(ref _windowText, value);
         }
-
         private string _windowText = "12";
 
-        /// <summary>生效中的窗口宽度（秒）：只有「应用」解析通过或缩放键算完才写这里</summary>
         public double WindowSeconds { get; private set; } = DefaultWindowSeconds;
 
         public string YMinText
@@ -133,7 +113,6 @@ namespace TORNPISolution.ViewModels
             get => _yMinText;
             set => SetProperty(ref _yMinText, value);
         }
-
         private string _yMinText = string.Empty;
 
         public string YMaxText
@@ -141,17 +120,12 @@ namespace TORNPISolution.ViewModels
             get => _yMaxText;
             set => SetProperty(ref _yMaxText, value);
         }
-
         private string _yMaxText = string.Empty;
 
-        /// <summary>是否贴着最新数据走：滚轮缩放、拖动平移或按过缩放键就置假，「回到最新」与「应用」再拨回来</summary>
         public bool IsFollowing { get; set; } = true;
-
-        /// <summary>本路是否已经框出区间（界面据此在提示与统计之间切换）</summary>
         public bool HasSelection { get; private set; }
 
         private string _selectionRangeText = NoSelectionHint;
-
         public string SelectionRangeText
         {
             get => _selectionRangeText;
@@ -159,7 +133,6 @@ namespace TORNPISolution.ViewModels
         }
 
         private string _selectionValueText = string.Empty;
-
         public string SelectionValueText
         {
             get => _selectionValueText;
@@ -168,12 +141,8 @@ namespace TORNPISolution.ViewModels
 
         private const string NoSelectionHint = "按住 Shift + 左键在波形上拖出一段，松开后在这里看这段的波峰波谷与平均";
 
-        /// <summary>鼠标十字标钉住的采样点（绝对序号 + 本路数值），null 表示鼠标已出绘图区：界面按这两个值画十字线与圆点</summary>
         public double? CursorSample { get; private set; }
-
         public double? CursorValue { get; private set; }
-
-        /// <summary>十字标读数文案（鼠标不在绘图区时为空）</summary>
         public string CursorText { get; private set; } = string.Empty;
 
         public ICommand ApplyAxisCommand { get; }
@@ -184,11 +153,8 @@ namespace TORNPISolution.ViewModels
         public ICommand ClearSelectionCommand { get; }
 
         public string FormatValue(double value) => value.ToString(_style.ReadoutFormat, CultureInfo.InvariantCulture);
-
-        /// <summary>波形面板回灌区间统计与十字标读数要走宿主（数据与算法只有一份）</summary>
         internal EcgCaptureViewModel Host => _host;
 
-        /// <summary>粉色主网格 + 每格再切 4 份的小网格、黑字 14 号、MinZoomDelta 0.1、MinStep 由调用方给</summary>
         private static Axis BuildAxis(string name, double minStep, Func<double, string> labeler,
                                       double minLimit, double maxLimit) => new()
         {
@@ -208,7 +174,6 @@ namespace TORNPISolution.ViewModels
 
         // ==================== 本路的轴键 ====================
 
-        /// <summary>「应用」：把界面上填的窗口宽度与纵轴上下限落成轴限，顺带把横轴拨回贴着最新数据；填错只提示，不改旧值</summary>
         private void ApplyAxis()
         {
             if (!TryReadAxisInputs(out var window, out var min, out var max))
@@ -222,7 +187,6 @@ namespace TORNPISolution.ViewModels
                         + $" ~ {max.ToString(_style.AxisLabelFormat, CultureInfo.InvariantCulture)} {UnitLabel}");
         }
 
-        /// <summary>横纵两轴按同一系数缩放，并把新的窗口宽度与纵轴上下限回写文本框，界面上的数字始终等于屏幕上看到的量程</summary>
         private void ApplyZoom(double factor)
         {
             var zoomingIn = factor < 1;
@@ -230,14 +194,14 @@ namespace TORNPISolution.ViewModels
 
             var xAxis = XAxes[0];
             var xMin = xAxis.MinLimit ?? 0;
-            var xMax = xAxis.MaxLimit ?? DefaultWindowSeconds * _sampleRateHz;
+            var xMax = xAxis.MaxLimit ?? DefaultWindowSeconds * _host.SampleRateHz;
             var xSpan = (xMax - xMin) * factor;
             if (zoomingIn ? xSpan >= MinXSpanPoints : xSpan <= MaxXSpanPoints)
             {
                 var xCenter = (xMin + xMax) / 2;
                 xAxis.MinLimit = xCenter - xSpan / 2;
                 xAxis.MaxLimit = xCenter + xSpan / 2;
-                WindowSeconds = xSpan / _sampleRateHz;
+                WindowSeconds = xSpan / _host.SampleRateHz;
                 WindowText = WindowSeconds.ToString("F1", CultureInfo.InvariantCulture);
             }
 
@@ -261,7 +225,6 @@ namespace TORNPISolution.ViewModels
             _host.PumpViews();
         }
 
-        /// <summary>「重置缩放」：窗口宽度与纵轴量程一起回到默认，横轴重新贴着最新数据</summary>
         private void ResetZoom()
         {
             ResetAxis();
@@ -269,7 +232,6 @@ namespace TORNPISolution.ViewModels
             _host.PumpViews();
         }
 
-        /// <summary>「回到最新」：只把横轴拨回贴着尾部，纵轴量程按现场设置保留</summary>
         private void FollowLatest()
         {
             RearmFollow();
@@ -277,7 +239,6 @@ namespace TORNPISolution.ViewModels
             _host.PumpViews();
         }
 
-        /// <summary>轴设置回到默认（「重置缩放」与「清空显示」共用），量程数字也一并回写文本框</summary>
         public void ResetAxis()
         {
             WindowSeconds = DefaultWindowSeconds;
@@ -286,13 +247,10 @@ namespace TORNPISolution.ViewModels
             YMaxText = _style.YMax.ToString(_style.AxisLabelFormat, CultureInfo.InvariantCulture);
             YAxes[0].MinLimit = _style.YMin;
             YAxes[0].MaxLimit = _style.YMax;
-
-            // 横轴走 ApplyFollowWindow：直接写轴限会被漂移检测当成用户拖动，刚重置完就再也贴不上最新数据
-            ApplyFollowWindow(0, DefaultWindowSeconds * _sampleRateHz);
+            ApplyFollowWindow(0, DefaultWindowSeconds * _host.SampleRateHz);
             IsFollowing = true;
         }
 
-        /// <summary>开始采集时把界面上已填的窗口宽度与纵轴量程落一次；输入不合法则保持现有轴限</summary>
         public void LockAxisFromInputs()
         {
             if (TryReadAxisInputs(out var window, out var min, out var max)) ApplyWindowAndYRange(window, min, max);
@@ -307,7 +265,6 @@ namespace TORNPISolution.ViewModels
             _host.PumpViews();
         }
 
-        /// <summary>横轴重新贴上尾部；上一次缩放留下的轴限与记录的差是自己造成的，所以先跳过一次漂移检测</summary>
         private void RearmFollow()
         {
             IsFollowing = true;
@@ -327,63 +284,76 @@ namespace TORNPISolution.ViewModels
 
         // ==================== 视图重建 ====================
 
-        /// <summary>降采样重建显示序列：点数不超过上限时原样给，超过就按桶取 min-max；视图与数据都没变则跳过</summary>
-        public void BuildDisplay(IReadOnlyList<EcgWavePoint> data, long firstIndex, double vxMin, double vxMax)
+        public void BuildDisplay(IReadOnlyList<EcgSample> data, double vxMin, double vxMax)
         {
+            double lastX = data.Count > 0 ? data[^1].X : double.NaN;
             if (vxMin == _lastViewMin && vxMax == _lastViewMax
-                && data.Count == _lastViewCount && firstIndex == _lastViewFirst) return;
+                && data.Count == _lastViewCount && lastX == _lastViewLastX) return;
 
             _lastViewMin = vxMin;
             _lastViewMax = vxMax;
             _lastViewCount = data.Count;
-            _lastViewFirst = firstIndex;
+            _lastViewLastX = lastX;
 
-            var start = IndexOf(data, firstIndex, vxMin);
-            var end = IndexOf(data, firstIndex, vxMax + 1);
-            var count = end - start;
+            int start = LowerBoundX(data, vxMin);
+            int end = LowerBoundX(data, vxMax + 1e-6);
+            int count = end - start;
             if (count <= 0)
             {
-                Points.Clear();
+                Points.ReplaceRange(Array.Empty<ObservablePoint>());
                 return;
             }
 
             if (count <= MaxDisplayPoints)
             {
                 var raw = new List<ObservablePoint>(count);
-                for (var i = start; i < end; i++)
-                    raw.Add(new ObservablePoint(firstIndex + i, Value(data[i])));
+                bool prevFinite = false;
+                for (int i = start; i < end; i++)
+                {
+                    var y = Value(data[i]);
+                    if (!double.IsFinite(y))
+                    {
+                        if (prevFinite) raw.Add(new ObservablePoint(data[i].X, null));
+                        prevFinite = false;
+                        continue;
+                    }
+                    if (prevFinite && i > start && data[i].X - data[i - 1].X > 1.5)
+                        raw.Add(new ObservablePoint((data[i - 1].X + data[i].X) / 2, null));
+                    raw.Add(new ObservablePoint(data[i].X, y));
+                    prevFinite = true;
+                }
                 Points.ReplaceRange(raw);
                 return;
             }
 
             var buckets = MaxDisplayPoints / 2;
             var decimated = new List<ObservablePoint>(MaxDisplayPoints + 2);
-            for (var b = 0; b < buckets; b++)
+            for (int b = 0; b < buckets; b++)
             {
-                var i0 = start + (int)((long)count * b / buckets);
-                var i1 = start + (int)((long)count * (b + 1) / buckets);
+                int i0 = start + (int)((long)count * b / buckets);
+                int i1 = start + (int)((long)count * (b + 1) / buckets);
                 if (i1 <= i0) continue;
 
-                var iMin = i0;
-                var iMax = i0;
-                for (var i = i0; i < i1; i++)
+                int iMin = -1, iMax = -1;
+                for (int i = i0; i < i1; i++)
                 {
-                    var y = Value(data[i]);
-                    if (y < Value(data[iMin])) iMin = i;
-                    else if (y > Value(data[iMax])) iMax = i;
+                    double y = Value(data[i]);
+                    if (!double.IsFinite(y)) continue;
+                    if (iMin < 0 || y < Value(data[iMin])) iMin = i;
+                    if (iMax < 0 || y > Value(data[iMax])) iMax = i;
                 }
+                if (iMin < 0) continue;
 
-                var first = Math.Min(iMin, iMax);
-                var second = Math.Max(iMin, iMax);
-                decimated.Add(new ObservablePoint(firstIndex + first, Value(data[first])));
+                int first = Math.Min(iMin, iMax);
+                int second = Math.Max(iMin, iMax);
+                decimated.Add(new ObservablePoint(data[first].X, Value(data[first])));
                 if (second != first)
-                    decimated.Add(new ObservablePoint(firstIndex + second, Value(data[second])));
+                    decimated.Add(new ObservablePoint(data[second].X, Value(data[second])));
             }
 
             Points.ReplaceRange(decimated);
         }
 
-        /// <summary>界面层写完轴限后调用：记下这是自己设的，后续漂移检测才不会把程序当成用户操作</summary>
         public void ApplyFollowWindow(double vxMin, double vxMax)
         {
             XAxes[0].MinLimit = vxMin;
@@ -392,7 +362,6 @@ namespace TORNPISolution.ViewModels
             _lastAppliedMaxLimit = vxMax;
         }
 
-        /// <summary>轴限被图表自己改过（滚轮缩放或拖动）就不再强行跟随，否则用户拉不动波形；轴键刚拨回尾部的那一次跳过检测</summary>
         public bool IsViewDrifted()
         {
             if (!IsFollowing) return false;
@@ -407,11 +376,10 @@ namespace TORNPISolution.ViewModels
             return Math.Abs(min - _lastAppliedMinLimit) > 1 || Math.Abs(max - _lastAppliedMaxLimit) > 1;
         }
 
-        /// <summary>区间统计与十字标用的下标范围：[start,end) —— 与 BuildDisplay 同一套二分</summary>
-        public (int Start, int End) RangeOf(IReadOnlyList<EcgWavePoint> data, long firstIndex, double x1, double x2)
-            => (IndexOf(data, firstIndex, x1), IndexOf(data, firstIndex, x2 + 1));
+        /// <summary>按 X 范围取下标范围 [start,end)。</summary>
+        public (int Start, int End) RangeOf(IReadOnlyList<EcgSample> data, double x1, double x2)
+            => (LowerBoundX(data, x1), LowerBoundX(data, x2 + 1e-6));
 
-        /// <summary>框选区间统计结果落成本路文案</summary>
         public void ShowSelection(long count, double startSeconds, double endSeconds,
                                   double max, double min, double mean)
         {
@@ -429,48 +397,55 @@ namespace TORNPISolution.ViewModels
         public void ClearSelection()
         {
             if (!HasSelection) return;
-
             HasSelection = false;
             SelectionRangeText = NoSelectionHint;
             SelectionValueText = string.Empty;
             OnPropertyChanged(nameof(HasSelection));
         }
 
-        /// <summary>十字标钉住的采样点：null 表示鼠标已出绘图区；序号换算成秒给文案，像素位置由界面按同一对值算</summary>
         public void ShowCursor(double? sampleIndex, double? value)
         {
             CursorSample = sampleIndex;
             CursorValue = value;
             CursorText = sampleIndex == null || value == null
                 ? string.Empty
-                : $"{sampleIndex.Value / _sampleRateHz:F3} s ｜ {FormatValue(value.Value)} {UnitLabel}";
+                : $"{sampleIndex.Value / _host.SampleRateHz:F3} s ｜ {FormatValue(value.Value)} {UnitLabel}";
             OnPropertyChanged(nameof(CursorText));
         }
 
-        /// <summary>换段：显示序列、框选、十字标和视图缓存一起归零；轴量程保留现场设置不动</summary>
+        /// <summary>报文定位：在图上标一个点。</summary>
+        public void SetMark(double? x, double y)
+        {
+            if (x == null)
+            {
+                MarkPoints.Clear();
+                return;
+            }
+            MarkPoints.ReplaceRange(new[] { new ObservablePoint(x.Value, y) });
+        }
+
         public void ResetView()
         {
             ClearSelection();
             ShowCursor(null, null);
-            Points.Clear();
+            Points.ReplaceRange(Array.Empty<ObservablePoint>());
+            MarkPoints.Clear();
             RearmFollow();
             _lastViewMin = double.NaN;
             _lastViewMax = double.NaN;
             _lastViewCount = -1;
-            _lastViewFirst = -1;
+            _lastViewLastX = double.NaN;
         }
 
-        /// <summary>第一个序号 >= x 的下标（数据按序号升序；越界返回 0..Count）</summary>
-        private static int IndexOf(IReadOnlyList<EcgWavePoint> data, long firstIndex, double x)
+        private static int LowerBoundX(IReadOnlyList<EcgSample> data, double x)
         {
-            var lo = 0;
-            var hi = data.Count;
+            int lo = 0, hi = data.Count;
             while (lo < hi)
             {
-                var mid = (lo + hi) >> 1;
-                if (firstIndex + mid < x) lo = mid + 1; else hi = mid;
+                int mid = (lo + hi) >> 1;
+                if (data[mid].X < x) lo = mid + 1;
+                else hi = mid;
             }
-
             return lo;
         }
     }

@@ -17,9 +17,9 @@ using TORNPISolution.Share.Models;
 namespace TORNPISolution.ViewModels
 {
     /// <summary>
-    /// 主窗口 ViewModel：启动先停在工位选择页，点哪个进哪个（整机测试 / 单板测试 / 烧录），各页自带返回键。
+    /// 主窗口 ViewModel：启动先停在工位选择页，点哪个进哪个（整机测试 / 固件更新 / 烧录），各页自带返回键。
     /// 整机页三栏：模块库（左）→ 拖拽组建测试方案（中）→ 查看模块测试明细（右）。
-    /// 类别以 TestModuleModel.Category 为准（Spec 目录逐个声明），界面只按它过滤，不按模块 Id 前缀猜。
+    /// 单板测试与类别过滤已删除：模块库只展示整机模块；读取旧方案时，已删除的单板方案会被拒绝并提示。
     /// </summary>
     public class MainViewModel : ViewModelBase, IDropTarget
     {
@@ -32,19 +32,17 @@ namespace TORNPISolution.ViewModels
         private readonly IInstrumentConfigService _configService;
         // 烧录工位的界面数据：与测试方案共用一个窗口但各跑各的一轮，切页与开方案时互当闸门
         private readonly FlashingViewModel _flashing;
-        // 单板工位的界面数据：按通道跑固定几项，不走模块库与方案
-        private readonly BoardChannelViewModel _board;
-        // 辅助功能（加速度充电检查）的界面数据：与整机/单板抢同一个产品串口，两边不得同时占
+        // 固件更新工位的界面数据：USB CDC 固件升级，不走模块库与方案，与烧录/整机互为闸门
+        private readonly FirmwareUpdateViewModel _firmwareUpdate;
+        // 辅助功能（加速度充电检查）的界面数据：与整机抢同一个产品串口，两边不得同时占
         private readonly AccelCheckViewModel _accelCheck;
-        // 辅助功能（ECG 波形采集）的界面数据：同样抢那一个产品串口，与整机/单板/加速度三路互斥
+        // 辅助功能（ECG 波形采集）的界面数据：同样抢那一个产品串口，与整机/加速度两路互斥
         private readonly EcgCaptureViewModel _ecgCapture;
         // 主窗口停在哪个页面：启动永远先落在工位选择页，让人自己点进去
         private WorkbenchPage _selectedPage = WorkbenchPage.Entry;
         // 上一次进的工位：只在入口页念一句“上次在…”，不替人决定进哪一页
         private WorkbenchPage _lastStation = WorkbenchPage.WholeMachine;
-        // 模块库当前停在哪个类别：单板页按通道跑，这一项恒为整机
-        private ModuleCategory _libraryCategory = ModuleCategory.WholeMachine;
-        // 全量目录快照（整机+单板都在这）：按 Id 查模块只认这份，界面上的过滤清单另开一份
+        // 全量目录快照：按 Id 查模块只认这份，界面上的过滤清单另开一份
         private readonly List<TestModuleViewModel> _catalog = new();
         private TestModuleViewModel? _selectedPlanModule;
         private bool _isLibraryVisible = false;
@@ -76,7 +74,7 @@ namespace TORNPISolution.ViewModels
 
         public MainViewModel(ITestModuleService moduleService, ITestItemService testItemService,
                              ITestPlanService testPlanService, IAppStateService appState,
-                             FlashingViewModel flashing, BoardChannelViewModel board,
+                             FlashingViewModel flashing, FirmwareUpdateViewModel firmwareUpdate,
                              AccelCheckViewModel accelCheck,
                              EcgCaptureViewModel ecgCapture,
                              BloodPressureSimulatorSession simSession, ITestDataService testDataService,
@@ -88,7 +86,7 @@ namespace TORNPISolution.ViewModels
             _appState = appState;
             _configService = configService;
             _flashing = flashing;
-            _board = board;
+            _firmwareUpdate = firmwareUpdate;
             _accelCheck = accelCheck;
             _ecgCapture = ecgCapture;
             _simSession = simSession;
@@ -109,7 +107,7 @@ namespace TORNPISolution.ViewModels
             ToggleLibraryCommand = new RelayCommand(() => IsLibraryVisible = !IsLibraryVisible);
             // 三个入口各一个命令（入口页上点），各工位页左上角一个返回键；任一边在跑就不让走
             OpenWholeMachinePageCommand = new RelayCommand(() => SwitchPage(WorkbenchPage.WholeMachine), CanSwitchPage);
-            OpenBoardPageCommand = new RelayCommand(() => SwitchPage(WorkbenchPage.Board), CanSwitchPage);
+            OpenFirmwareUpdatePageCommand = new RelayCommand(() => SwitchPage(WorkbenchPage.FirmwareUpdate), CanSwitchPage);
             OpenFlashingPageCommand = new RelayCommand(() => SwitchPage(WorkbenchPage.Flashing), CanSwitchPage);
             // 辅助功能（加速度充电检查）：整机页模块库底部那颗入口，点击即整页切换，不拖模块、不进方案、不产测试项
             OpenAccelCheckPageCommand = new RelayCommand(() => SwitchPage(WorkbenchPage.AccelCheck), CanSwitchPage);
@@ -380,20 +378,20 @@ namespace TORNPISolution.ViewModels
         /// <summary>模块库显示清单</summary>
         public ObservableCollection<TestModuleViewModel> LibraryModules { get; } = new();
 
-        /// <summary>当前工位类别显示名（模块库副标题）</summary>
-        public string LibraryCategoryText => _libraryCategory.ToDisplay();
+        /// <summary>模块库副标题</summary>
+        public string LibraryCategoryText => "整机模块";
 
-        /// <summary>模块库标题：直接写清这一页是哪类工位，不用卡片翻面表达</summary>
-        public string LibraryTitleText => $"{_libraryCategory.ToShortDisplay()}模块库";
+        /// <summary>模块库标题：直接写清这一页是整机工位</summary>
+        public string LibraryTitleText => "整机模块库";
 
-        /// <summary>这一页有没有模块：单板目录项少，空了就在列表位置显示占位提示</summary>
+        /// <summary>这一页有没有模块：空了就在列表位置显示占位提示</summary>
         public bool HasLibraryModules => LibraryModules.Count > 0;
 
         /// <summary>烧录工位的界面数据：XAML 把 FlashingView 的 DataContext 接到它上</summary>
         public FlashingViewModel Flashing => _flashing;
 
-        /// <summary>单板工位的界面数据：XAML 把 BoardChannelView 的 DataContext 接到它上</summary>
-        public BoardChannelViewModel Board => _board;
+        /// <summary>固件更新工位的界面数据：XAML 把 FirmwareUpdateView 的 DataContext 接到它上</summary>
+        public FirmwareUpdateViewModel FirmwareUpdate => _firmwareUpdate;
 
         /// <summary>辅助功能（加速度充电检查）的界面数据：XAML 把 AccelCheckView 的 DataContext 接到它上</summary>
         public AccelCheckViewModel AccelCheck => _accelCheck;
@@ -413,10 +411,11 @@ namespace TORNPISolution.ViewModels
                 // 能离开辅助功能页说明口已经交出去了：这里只收那一页的界面定时器
                 if (from == WorkbenchPage.AccelCheck && value != WorkbenchPage.AccelCheck) _accelCheck.LeavePage();
                 if (from == WorkbenchPage.EcgCapture && value != WorkbenchPage.EcgCapture) _ecgCapture.LeavePage();
+                if (from == WorkbenchPage.FirmwareUpdate && value != WorkbenchPage.FirmwareUpdate) _firmwareUpdate.LeavePage();
 
                 OnPropertyChanged(nameof(IsEntryPage));
                 OnPropertyChanged(nameof(IsWholeMachinePage));
-                OnPropertyChanged(nameof(IsBoardPage));
+                OnPropertyChanged(nameof(IsFirmwareUpdatePage));
                 OnPropertyChanged(nameof(IsFlashingPage));
                 OnPropertyChanged(nameof(IsAccelCheckPage));
                 OnPropertyChanged(nameof(IsEcgCapturePage));
@@ -432,8 +431,8 @@ namespace TORNPISolution.ViewModels
         /// <summary>停在整机页：只有这一页还走模块库 + 方案那三栏</summary>
         public bool IsWholeMachinePage => SelectedPage == WorkbenchPage.WholeMachine;
 
-        /// <summary>停在单板页：按通道跑的界面，与模块库无关</summary>
-        public bool IsBoardPage => SelectedPage == WorkbenchPage.Board;
+        /// <summary>停在固件更新页：USB CDC 固件升级界面，与模块库无关</summary>
+        public bool IsFirmwareUpdatePage => SelectedPage == WorkbenchPage.FirmwareUpdate;
 
         /// <summary>停在烧录页</summary>
         public bool IsFlashingPage => SelectedPage == WorkbenchPage.Flashing;
@@ -460,7 +459,7 @@ namespace TORNPISolution.ViewModels
             FillLibraryModules();
         }
 
-        /// <summary>全量快照：两类工位的目录项都收进来，按 Id 查模块（方案加载、方案内重建）</summary>
+        /// <summary>全量快照：整机模块目录项，按 Id 查模块（方案加载、方案内重建）</summary>
         private void BuildCatalog()
         {
             _catalog.Clear();
@@ -471,7 +470,7 @@ namespace TORNPISolution.ViewModels
         private void FillLibraryModules()
         {
             LibraryModules.Clear();
-            foreach (var m in _catalog.Where(x => x.Category == _libraryCategory))
+            foreach (var m in _catalog)
                 LibraryModules.Add(m);
 
             OnPropertyChanged(nameof(HasLibraryModules));
@@ -581,7 +580,7 @@ namespace TORNPISolution.ViewModels
         public ICommand ResetPlanCommand { get; }
         public ICommand ToggleLibraryCommand { get; }
         public ICommand OpenWholeMachinePageCommand { get; }
-        public ICommand OpenBoardPageCommand { get; }
+        public ICommand OpenFirmwareUpdatePageCommand { get; }
         public ICommand OpenFlashingPageCommand { get; }
         public ICommand OpenAccelCheckPageCommand { get; }
         public ICommand OpenEcgCapturePageCommand { get; }
@@ -813,7 +812,7 @@ namespace TORNPISolution.ViewModels
           
                 if (TestRunState.IsRunning)
                 {
-                    _log.Warn("单板轮次正在跑，忽略启动测试方案的请求");
+                    _log.Warn("测试方案正在跑，忽略启动测试方案的请求");
                     return;
                 }
 
@@ -1262,7 +1261,7 @@ namespace TORNPISolution.ViewModels
         // ==================== 页面切换（工位选择页 ↔ 三个工位） ====================
 
 
-        private bool CanSwitchPage() => !IsRunning && !_flashing.IsRunning && !_board.IsRunning;
+        private bool CanSwitchPage() => !IsRunning && !_flashing.IsRunning && !_firmwareUpdate.IsUpgrading;
 
         /// <summary>辅助功能页</summary>
         private static bool IsAuxPage(WorkbenchPage page) => page is WorkbenchPage.AccelCheck or WorkbenchPage.EcgCapture;
@@ -1284,7 +1283,7 @@ namespace TORNPISolution.ViewModels
 
                 if (!CanSwitchPage())
                 {
-                    _log.Warn($"测试方案、单板轮次或烧录轮正在跑，忽略进入{target.ToDisplay()}的请求");
+                    _log.Warn($"测试方案或烧录轮正在跑，忽略进入{target.ToDisplay()}的请求");
                     return;
                 }
 
@@ -1306,6 +1305,7 @@ namespace TORNPISolution.ViewModels
 
                 if (target == WorkbenchPage.AccelCheck) _accelCheck.EnterPage();
                 if (target == WorkbenchPage.EcgCapture) _ecgCapture.EnterPage();
+                if (target == WorkbenchPage.FirmwareUpdate) _firmwareUpdate.EnterPage();
 
                 _log.Info($"已进入{target.ToDisplay()}：模块库 {LibraryModules.Count} 项，方案 {PlanModules.Count} 个模块（各页东西互不清）");
             }
@@ -1338,16 +1338,6 @@ namespace TORNPISolution.ViewModels
             _log.Info($"已从{from.ToDisplay()}页回到工位选择页");
         }
 
-        /// <summary>加载方案后确实换了一层界面：这里只刷标题与列表</summary>
-        private void ApplyPlanCategory(ModuleCategory category)
-        {
-            if (category == ModuleCategory.Board)
-                _log.Warn("这仍是一份单板方案：单板页现在按通道跑固定几项，这份方案里的模块仍会在整机页里整批跑");
-
-            OnPropertyChanged(nameof(LibraryCategoryText));
-            OnPropertyChanged(nameof(LibraryTitleText));
-        }
-
         // ==================== 方案保存/加载 ====================
 
         /// <summary>保存当前方案为 JSON</summary>
@@ -1373,8 +1363,6 @@ namespace TORNPISolution.ViewModels
                 var config = new TestPlanConfig
                 {
                     PlanName = planName,
-                    // 存下所属工位：下次从另一面看到这名字也知道不是自己这一摊，方案列表也按它过滤
-                    Category = _libraryCategory,
                     ModuleIds = PlanModules.Select(m => m.Id).ToList()
                 };
 
@@ -1402,35 +1390,7 @@ namespace TORNPISolution.ViewModels
         public event EventHandler? LoadPlanRequested;
 
         public IReadOnlyList<string> GetAvailablePlanNames()
-        {
-            // 要知道每份方案属于哪一类就得拿全量目录查，这时还没走到加载那一步，先把快照建好
-            BuildCatalog();
-            return _testPlanService.GetAllPlans()
-                .Where(kv => ResolvePlanCategory(kv.Value) == _libraryCategory)
-                .Select(kv => kv.Key)
-                .OrderBy(name => name)
-                .ToList();
-        }
-
-        /// <summary>方案属于哪个工位：存盘字段优先，缺失就按模块在全量目录里查到的类别推断，还查不出来就算当前这一面</summary>
-        private ModuleCategory ResolvePlanCategory(TestPlanConfig config)
-            => config.Category
-               ?? config.ModuleIds.Select(TestModuleIds.NormalizeLegacyId)
-                                  .Select(id => _catalog.FirstOrDefault(m => m.Id == id)?.Category)
-                                  .FirstOrDefault(c => c.HasValue)
-               ?? _libraryCategory;
-
-        /// <summary>工位类别</summary>
-        public bool IsPlanNameTakenByOtherCategory(string planName)
-        {
-            if (string.IsNullOrWhiteSpace(planName)) return false;
-
-            BuildCatalog();
-            return _testPlanService.GetAllPlans()
-                .Where(kv => ResolvePlanCategory(kv.Value) != _libraryCategory)
-                .Any(kv => string.Equals(kv.Key, planName, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(kv.Value.PlanName, planName, StringComparison.OrdinalIgnoreCase));
-        }
+            => _testPlanService.GetAllPlans().Keys.OrderBy(name => name).ToList();
 
         /// <summary>按名称加载方案</summary>
         public void LoadPlanWithName(string planName)
@@ -1450,22 +1410,14 @@ namespace TORNPISolution.ViewModels
                     return;
                 }
 
-                // 按最新配置重建全量目录（推断方案类别、按 Id 取模块都靠它）
+                // 按最新配置重建全量目录（按 Id 取模块靠它）
                 BuildCatalog();
 
                 // 老方案文件里存的是已弃用的 M 编号：读入时映射成同尾号的 A，下次保存自然升级
                 var moduleIds = config.ModuleIds.Select(TestModuleIds.NormalizeLegacyId).ToList();
-                var planCategory = ResolvePlanCategory(config);
 
-                // 加载触发的换面走程序路径
-                ApplyPlanCategory(planCategory);
-                FillLibraryModules();
-
-                // 清空当前方案
-                SelectedPlanModule = null;
-                PlanModules.Clear();
-
-                // 按配置顺序从全量目录中查找并加入方案
+                // 按配置顺序从全量目录中查找；找不到的模块（含已删除的单板 B01~B04）记一条日志后跳过
+                var loaded = new List<TestModuleViewModel>();
                 foreach (var moduleId in moduleIds)
                 {
                     var module = _catalog.FirstOrDefault(m => m.Id == moduleId);
@@ -1475,18 +1427,34 @@ namespace TORNPISolution.ViewModels
                         continue;
                     }
 
-                    // 手改文件塞进了另一类工位的模块：只装本类的，其余跳过，免得一份方案跨两套治具
-                    if (module.Category != planCategory)
-                    {
-                        _log.Warn($"模块 [{moduleId}] 属于{module.Category.ToDisplay()}，与方案所属的{planCategory.ToDisplay()}不是同一工位，已跳过");
-                        continue;
-                    }
+                    loaded.Add(module.CreateInstance());
+                }
 
-                    PlanModules.Add(module.CreateInstance());
+                // 整份方案没有一个当前可用模块：多半是已删除的单板方案，不动当前方案并提示
+                if (loaded.Count == 0)
+                {
+                    string message = moduleIds.Count == 0
+                        ? $"方案 [{planName}] 里没有模块，无法加载"
+                        : $"方案 [{planName}] 是已删除的单板方案或模块全部不存在，无法加载；当前方案保持不变";
+                    _log.Warn(message);
+                    Growl.WarningGlobal(new GrowlInfo
+                    {
+                        Message = message,
+                        WaitTime = SaveGrowlSeconds,
+                        IsCustom = true,
+                    });
+                    return;
+                }
+
+                SelectedPlanModule = null;
+                PlanModules.Clear();
+                foreach (var module in loaded)
+                {
+                    PlanModules.Add(module);
                 }
 
                 CurrentPlanName = planName;
-                _log.Info($"方案 [{planName}] 已加载（{planCategory.ToDisplay()}），共 {PlanModules.Count} 个模块");
+                _log.Info($"方案 [{planName}] 已加载，共 {PlanModules.Count} 个模块");
             }
             catch (Exception ex)
             {

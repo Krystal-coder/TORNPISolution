@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using TORNPISolution.Common;
-using TORNPISolution.Share.Enum;
 using TORNPISolution.Share.Models;
 
 namespace TORNPISolution.ViewModels
@@ -36,9 +35,6 @@ namespace TORNPISolution.ViewModels
 
         /// <summary>模块唯一标识</summary>
         public string Id => _model.Id;
-
-        /// <summary>所属工位类别（整机/单板）：模块库按它决定这个模块显示在哪一面</summary>
-        public ModuleCategory Category => _model.Category;
 
         /// <summary>底层模块定义（供 TestItem 按方案序号执行整个模块时使用）</summary>
         public TestModuleModel Model => _model;

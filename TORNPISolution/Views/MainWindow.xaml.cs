@@ -49,13 +49,21 @@ namespace TORNPISolution.Views
         private MainViewModel ViewModel => (MainViewModel)DataContext;
 
         /// <summary>
-        /// 关闭前先让五边各自收尾：
-        /// 测试项（退测试模式、泄压、关共享会话）、单板轮次（断设备连接）、烧录轮（杀工具进程、写记录）、加速度充电检查与 ECG 波形采集（各自停推流、收尾 CSV、断自己那一路的产品串口）
+        /// 关闭前先让各方各自收尾：
+        /// 测试项（退测试模式、泄压、关共享会话）、固件更新（取消升级）、烧录轮（杀工具进程、写记录）、加速度充电检查与 ECG 波形采集（各自停推流、收尾 CSV、断自己那一路的产品串口）
         /// </summary>
         protected override void OnClosing(CancelEventArgs e)
         {
+            if (ViewModel.FirmwareUpdate.IsUpgrading)
+            {
+                MessageBox.Show("固件升级正在进行：请等待完成，或先点「取消」中止传输。", "固件更新",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                e.Cancel = true;
+                return;
+            }
+
             ViewModel.StopAndAwaitWrapUp();
-            ViewModel.Board.StopAndAwaitWrapUp();
+            ViewModel.FirmwareUpdate.StopAndAwaitWrapUp();
             ViewModel.Flashing.StopAndAwaitWrapUp();
             ViewModel.AccelCheck.StopAndAwaitWrapUp();
             ViewModel.EcgCapture.StopAndAwaitWrapUp();
@@ -233,12 +241,10 @@ namespace TORNPISolution.Views
             window.ShowDialog();
         }
 
-        /// <summary>配置 → 单板配置：通道信息 / 工位仪器两页收在一扇窗里（与烧录配置同形）</summary>
-        private void MenuBoardConfig_Click(object sender, RoutedEventArgs e)
+        /// <summary>配置 → 海康读码器配置：四台 MV-ID 读码器的 IP、端口、触发/交互文本与烧录通道映射</summary>
+        private void MenuBarcodeReaderConfig_Click(object sender, RoutedEventArgs e)
         {
-            if (!ViewModel.Board.TryOpenConfig()) return;
-
-            new BoardConfigWindow(ViewModel.Board, App.Services.GetRequiredService<InstrumentConfigViewModel>())
+            new BarcodeReaderConfigWindow(App.Services.GetRequiredService<InstrumentConfigViewModel>())
                 { Owner = this }.ShowDialog();
         }
 
@@ -248,14 +254,6 @@ namespace TORNPISolution.Views
             if (!ViewModel.Flashing.TryOpenConfig()) return;
 
             new FlashConfigWindow(ViewModel.Flashing) { Owner = this }.ShowDialog();
-        }
-
-        /// <summary>测试项 → 勾选本轮要跑哪几项：项数会长到几十，所以开弹窗而不做菜单下拉；本窗只管勾选，通道与仪器归「配置→单板配置」，两处各管一处</summary>
-        private void MenuBoardTestItems_Click(object sender, RoutedEventArgs e)
-        {
-            if (!ViewModel.Board.TryOpenConfig()) return;
-
-            new BoardTestItemsWindow(ViewModel.Board) { Owner = this }.ShowDialog();
         }
 
         /// <summary>配置 → 血压模拟仪测试配置：打开 BPA700 / 康伟达 测试参数配置对话框（外层页签区分设备）</summary>
@@ -330,25 +328,16 @@ namespace TORNPISolution.Views
                 return;
             }
 
-            // 方案名就是文件名，同名直接覆盖：另一类工位已有这个名时拦一下（两面界面看着毫不相关，撞了很难查）
-            if (ViewModel.IsPlanNameTakenByOtherCategory(input)
-                && MessageBox.Show(this,
-                    $"「{input}」已经是另一类工位的方案名（当前在：{ViewModel.LibraryCategoryText}），保存会把它覆盖掉。\n仍要保存吗？",
-                    "方案名重名", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
-            {
-                return;
-            }
-
             ViewModel.SavePlanWithName(input);
         }
 
-        /// <summary>加载方案：弹出选择框让用户选择要加载的方案（只列当前工位的那几份）</summary>
+        /// <summary>加载方案：弹出选择框让用户选择要加载的方案</summary>
         private void ViewModel_LoadPlanRequested(object? sender, EventArgs e)
         {
             var plans = ViewModel.GetAvailablePlanNames();
             if (plans.Count == 0)
             {
-                MessageBox.Show($"{ViewModel.LibraryCategoryText}还没有已保存的方案", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show("还没有已保存的方案", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 

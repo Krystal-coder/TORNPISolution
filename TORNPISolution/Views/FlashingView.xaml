@@ -397,7 +397,7 @@
                             <Style TargetType="ListBoxItem">
                                 <Setter Property="Padding" Value="0"/>
                                 <Setter Property="Margin" Value="0"/>
-                                <!-- 与单板页同一处修正：自定义 ItemTemplate 带不走 Adorner 层的焦点点阵框，
+                                <!-- 自定义 ItemTemplate 带不走 Adorner 层的焦点点阵框，
                                      它会与 Ring 那圈选中描边叠成两层边。描边本身就是这里的焦点指示 -->
                                 <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>

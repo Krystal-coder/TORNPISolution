@@ -103,9 +103,22 @@ namespace TORNPISolution.Service.Communication
         }
 
         /// <summary>读帧</summary>
-        public async Task<string?> ReadFrameAsync(string terminator = NewLine, int timeoutMs = 3000, CancellationToken ct = default)
+        public Task<string?> ReadFrameAsync(string terminator = NewLine, int timeoutMs = 3000, CancellationToken ct = default)
         {
-            //读到 terminator 为止，去帧尾并 Trim；等不到返回 null（不抛，由调用方判超时），半截内容留在缓冲区等下一段。
+            ArgumentException.ThrowIfNullOrEmpty(terminator);
+            return ReadFrameCoreAsync(text => AppendAndSplit(text, terminator), timeoutMs, ct);
+        }
+
+        /// <summary>按任意分隔符读帧（分号、换行都算帧尾），供读码器兼容两种回包格式</summary>
+        public Task<string?> ReadAnyFrameAsync(char[] delimiters, int timeoutMs = 3000, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(delimiters);
+            return ReadFrameCoreAsync(text => AppendAndSplitAny(text, delimiters), timeoutMs, ct);
+        }
+
+        private async Task<string?> ReadFrameCoreAsync(Action<string> split, int timeoutMs, CancellationToken ct)
+        {
+            //读到帧尾为止，去帧尾并 Trim；等不到返回 null（不抛，由调用方判超时），半截内容留在缓冲区等下一段。
             var stream = _stream ?? throw new InvalidOperationException($"未连接 {Remote}，请先调用 ConnectAsync");
 
             await _readLock.WaitAsync(ct).ConfigureAwait(false);
@@ -138,7 +151,7 @@ namespace TORNPISolution.Service.Communication
                         throw new IOException($"{Remote} 已被对端断开");
                     }
 
-                    AppendAndSplit(Encoding.ASCII.GetString(buffer, 0, count), terminator);
+                    split(Encoding.ASCII.GetString(buffer, 0, count));
                 }
             }
             finally
@@ -234,6 +247,37 @@ namespace TORNPISolution.Service.Communication
                 if (consumed < text.Length)
                 {
                     _partial.Append(text, consumed, text.Length - consumed);
+                }
+            }
+        }
+
+        /// <summary>把新到的一段接进缓冲区，按任意分隔字符（分号、回车、换行）切出完整帧入队</summary>
+        private void AppendAndSplitAny(string received, char[] delimiters)
+        {
+            lock (_partialLock)
+            {
+                _partial.Append(received);
+                var text = _partial.ToString();
+                var start = 0;
+                for (var i = 0; i < text.Length; i++)
+                {
+                    if (Array.IndexOf(delimiters, text[i]) < 0)
+                    {
+                        continue;
+                    }
+
+                    var frame = text.Substring(start, i - start).Trim();
+                    if (frame.Length > 0)
+                    {
+                        _frames.Enqueue(frame);
+                    }
+                    start = i + 1;
+                }
+
+                _partial.Clear();
+                if (start < text.Length)
+                {
+                    _partial.Append(text, start, text.Length - start);
                 }
             }
         }

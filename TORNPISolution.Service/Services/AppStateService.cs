@@ -1,13 +1,13 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using TORNPISolution.Interface;
 using TORNPISolution.Share.Enum;
 
 namespace TORNPISolution.Service
 {
     /// <summary>
-    /// 应用工位状态服务：程序目录 Config\app_state.json 存"上次停留的页面"与"模块库上次的工位类别"两个字段。
-    /// 文件只读一次进内存，之后重复读不再开文件；写盘走临时文件 + 改名替换
+    /// 应用工位状态服务：程序目录 Config\app_state.json 存"上次停留的页面"。
+    /// 文件只读一次进内存，之后重复读不再开文件；写盘走临时文件 + 改名替换。
+    /// 旧版本文件里的 LastModuleCategory 与已删除的单板页面 "Board" 都会被容错忽略。
     /// </summary>
     public class AppStateService : IAppStateService
     {
@@ -18,26 +18,14 @@ namespace TORNPISolution.Service
 
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
-            WriteIndented = true,
-            Converters = { new JsonStringEnumConverter() }
+            WriteIndented = true
         };
 
         private readonly ILogService _log = new LogService(nameof(AppStateService));
 
-        private ModuleCategory _lastCategory = ModuleCategory.WholeMachine;
         private WorkbenchPage _lastPage = WorkbenchPage.WholeMachine;
         private bool _read;
         private readonly object _sync = new();
-
-        /// <inheritdoc/>
-        public ModuleCategory LoadLastCategory()
-        {
-            lock (_sync)
-            {
-                Read();
-                return _lastCategory;
-            }
-        }
 
         /// <inheritdoc/>
         public WorkbenchPage LoadLastPage()
@@ -49,7 +37,7 @@ namespace TORNPISolution.Service
             }
         }
 
-        /// <summary>读一次盘（已读过直接返回）：两个字段同属一份文件，谁先要都只开一次</summary>
+        /// <summary>读一次盘（已读过直接返回）</summary>
         private void Read()
         {
             if (_read) return;
@@ -60,11 +48,7 @@ namespace TORNPISolution.Service
                 if (File.Exists(StatePath))
                 {
                     var state = JsonSerializer.Deserialize<AppState>(File.ReadAllText(StatePath), JsonOptions);
-                    if (state != null)
-                    {
-                        _lastCategory = state.LastModuleCategory;
-                        _lastPage = state.LastWorkbenchPage;
-                    }
+                    _lastPage = ParseSavedPage(state?.LastWorkbenchPage);
                 }
             }
             catch (Exception ex)
@@ -73,18 +57,20 @@ namespace TORNPISolution.Service
                 _log.Warn($"工位状态文件不可用，按{WorkbenchPage.WholeMachine.ToDisplay()}启动：{ex.Message}");
             }
 
-            _log.Info($"本机工位页面：{_lastPage.ToDisplay()}，模块类别：{_lastCategory.ToDisplay()}（{StatePath}）");
+            _log.Info($"本机工位页面：{_lastPage.ToDisplay()}（{StatePath}）");
         }
 
-        /// <inheritdoc/>
-        public void SaveLastCategory(ModuleCategory category)
+        /// <summary>只认当前存在的页面名；旧文件里的 "Board"、数字或工位选择页一律落回整机测试页</summary>
+        private static WorkbenchPage ParseSavedPage(string? value)
         {
-            lock (_sync)
-            {
-                _lastCategory = category;
-                _read = true;
-                Write();
-            }
+            if (string.IsNullOrWhiteSpace(value) || int.TryParse(value, out _))
+                return WorkbenchPage.WholeMachine;
+
+            return Enum.TryParse<WorkbenchPage>(value, ignoreCase: true, out var page)
+                   && Enum.IsDefined(page)
+                   && page != WorkbenchPage.Entry
+                ? page
+                : WorkbenchPage.WholeMachine;
         }
 
         /// <inheritdoc/>
@@ -106,13 +92,12 @@ namespace TORNPISolution.Service
                 Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!);
                 var json = JsonSerializer.Serialize(new AppState
                 {
-                    LastModuleCategory = _lastCategory,
-                    LastWorkbenchPage = _lastPage,
+                    LastWorkbenchPage = _lastPage.ToString(),
                 }, JsonOptions);
 
                 File.WriteAllText(TempPath, json);
                 File.Move(TempPath, StatePath, true);
-                _log.Info($"工位状态已保存：页面 {_lastPage.ToDisplay()}，模块类别 {_lastCategory.ToDisplay()}");
+                _log.Info($"工位状态已保存：页面 {_lastPage.ToDisplay()}");
             }
             catch (Exception ex)
             {
@@ -122,10 +107,8 @@ namespace TORNPISolution.Service
 
         private sealed class AppState
         {
-            public ModuleCategory LastModuleCategory { get; set; } = ModuleCategory.WholeMachine;
-
             /// <summary>上次停留的工位页面；老文件里没这个字段时按默认值落回整机测试页</summary>
-            public WorkbenchPage LastWorkbenchPage { get; set; } = WorkbenchPage.WholeMachine;
+            public string? LastWorkbenchPage { get; set; }
         }
     }
 }

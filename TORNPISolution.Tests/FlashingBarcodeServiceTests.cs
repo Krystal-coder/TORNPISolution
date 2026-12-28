@@ -63,6 +63,54 @@ public class FlashingBarcodeServiceTests
     }
 
     [Fact]
+    public async Task CustomSwappedChannelsMapCodesToConfiguredChannels()
+    {
+        var config = Config();
+        config.BarcodeReaders[1].FirstChannel = 4;
+        config.BarcodeReaders[1].SecondChannel = 3;
+        var service = Service(config, (settings, _) => new Reader(settings,
+            $"{settings.Name}-A", $"{settings.Name}-B"));
+
+        var results = (await service.ScanAsync(new[] { 3, 4 })).ToArray();
+
+        Assert.Equal(new[] { 3, 4 }, results.Select(r => r.Channel));
+        Assert.Equal("读码器2-B", results[0].Barcode);
+        Assert.Equal("读码器2-A", results[1].Barcode);
+        Assert.All(results, r => Assert.Null(r.Error));
+    }
+
+    [Fact]
+    public async Task ChannelPrefixedReplyMapsCodesByReportedChannel()
+    {
+        var config = Config();
+        config.BarcodeReaders[1].FirstChannel = 4;
+        config.BarcodeReaders[1].SecondChannel = 3;
+        var service = Service(config, (settings, _) => settings.Name == "读码器2"
+            ? new Reader(settings, "4#码4", "3#码3")
+            : new Reader(settings, "1#码1", "2#码2"));
+
+        var results = (await service.ScanAsync(new[] { 1, 2, 3, 4 })).ToArray();
+
+        Assert.Equal(new[] { "码1", "码2", "码3", "码4" }, results.Select(r => r.Barcode));
+        Assert.All(results, r => Assert.Null(r.Error));
+    }
+
+    [Fact]
+    public async Task ChannelNotAssignedToAnyReaderIsReported()
+    {
+        var config = Config();
+        config.BarcodeReaders.RemoveAt(3);
+        var service = Service(config, (settings, _) => new Reader(settings,
+            $"{settings.Name}-A", $"{settings.Name}-B"));
+
+        var result = Assert.Single(await service.ScanAsync(new[] { 8 }));
+
+        Assert.Equal(8, result.Channel);
+        Assert.Null(result.Barcode);
+        Assert.Contains("未配置对应的读码器", result.Error);
+    }
+
+    [Fact]
     public async Task ReaderFailureIsReportedOnlyForItsOwnChannels()
     {
         var service = Service(Config(), (settings, _) => settings.Name == "读码器2"

@@ -1,100 +1,58 @@
-using System.Text;
-using TORNPISolution.Data;
-using TORNPISolution.Interface;
+using System.Globalization;
 using TORNPISolution.Share.Models;
 
 namespace TORNPISolution.Service
 {
     /// <summary>
-    /// ECG 波形采集的落盘：滚动会话 CSV（内存满 60 分钟切最旧 10 分钟块追加）与手动导出 CSV 都走这里。
-    /// 采集段切换时 <see cref="FinishSegment"/> 只关当前会话文件，下一块另开一份；导出一次一份不追加。
-    /// 时间列是本段起算的秒（采样序号 ÷ 采样率），ADC 与电压两列同轴，处理后不用二次对齐。
+    /// ECG 波形 CSV 格式（与参考上位机 MainViewModel 同一口径）：
+    /// 首行 #采样率=500，列 = 时间(s),连接号,采集段号,首索引,ADC原始值,Goodix 处理值,心率(bpm)。
+    /// ADC 与 Goodix 两路按 X 对齐；无效 Goodix（NaN）与缺失值留空。
     /// </summary>
-    public sealed class EcgCaptureCsvWriter
+    public static class EcgCaptureCsvWriter
     {
-        private static readonly string[] Header = { "时间(s)", "ADC原始值", "电压(mV)" };
-
-        private readonly ILogService _log = new LogService(nameof(EcgCaptureCsvWriter));
-        private readonly object _lock = new();
-
-        private StreamWriter? _writer;
-
-        /// <summary>当前滚动会话文件（本段还没落过时为 null）</summary>
-        public string? SessionFile { get; private set; }
-
-        /// <summary>把切出的一块追加到滚动会话 CSV；返回本块落盘的文件路径</summary>
-        public string AppendChunk(IReadOnlyList<EcgWavePoint> chunk, long firstSampleIndex, int sampleRateHz)
+        public static string Header(int layout, bool processed)
         {
-            lock (_lock)
+            string column = processed ? "Goodix 处理值" : "电压(mV)";
+            return layout switch
             {
-                var path = SessionFile;
-                if (_writer == null)
+                5 => $"时间(s),连接号,采集段号,首索引,ADC原始值,{column},心率(bpm)",
+                2 => $"时间(s),{column},心率(bpm)",
+                _ => "时间(s),ADC原始值,心率(bpm)"
+            };
+        }
+
+        public static void WriteWaveformCsv(string path, int layout, bool processed, double rate,
+            IReadOnlyList<EcgSample> adc, IReadOnlyList<EcgSample> mv)
+        {
+            using var writer = new StreamWriter(path, false, new System.Text.UTF8Encoding(false));
+            writer.WriteLine(FormattableString.Invariant($"#采样率={rate:F0}"));
+            writer.WriteLine(Header(layout, processed));
+            WriteRows(writer, layout, adc, mv, rate);
+        }
+
+        public static void WriteRows(TextWriter output, int layout, IReadOnlyList<EcgSample> adc,
+            IReadOnlyList<EcgSample> wave, double rate)
+        {
+            int ai = 0, wi = 0;
+            while ((layout != 2 && ai < adc.Count) || (layout != 1 && wi < wave.Count))
+            {
+                double ax = layout != 2 && ai < adc.Count ? adc[ai].X : double.PositiveInfinity;
+                double wx = layout != 1 && wi < wave.Count ? wave[wi].X : double.PositiveInfinity;
+                double x = Math.Min(ax, wx);
+                EcgSample? a = ax == x ? adc[ai++] : null;
+                EcgSample? w = wx == x ? wave[wi++] : null;
+                EcgSample sample = w ?? a!.Value;
+                output.Write((x / rate).ToString("F4", CultureInfo.InvariantCulture));
+                if (layout == 5)
                 {
-                    path = Path.Combine(TestDataPaths.EcgCaptureDirectory,
-                        $"ECG波形_滚动_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
-                    SessionFile = path;
-                    Directory.CreateDirectory(TestDataPaths.EcgCaptureDirectory);
-                    _writer = new StreamWriter(path, false, Encoding.UTF8);
-                    _writer.WriteLine(string.Join(',', Header));
+                    output.Write($",{sample.ConnId},{(sample.SegmentId < 0 ? "" : sample.SegmentId)},{(sample.IndexInSeg < 0 ? "" : sample.IndexInSeg)}");
                 }
-
-                WriteRows(chunk, firstSampleIndex, sampleRateHz);
-                _writer.Flush();
-                return path!;
+                if (layout != 2)
+                    output.Write($",{a?.Y.ToString("F0", CultureInfo.InvariantCulture)}");
+                if (layout != 1)
+                    output.Write(w.HasValue && double.IsFinite(w.Value.Y) ? "," + w.Value.Y.ToString("F2", CultureInfo.InvariantCulture) : ",");
+                output.WriteLine(sample.HeartRate > 0 ? $",{sample.HeartRate}" : ",");
             }
-        }
-
-        /// <summary>结束本采集段：会话文件写完关闭，下一块数据另开一份</summary>
-        public void FinishSegment()
-        {
-            lock (_lock)
-            {
-                _writer?.Dispose();
-                _writer = null;
-            }
-        }
-
-        /// <summary>把内存里的一段一次性导出成新文件；返回全路径，没有数据时返回 null</summary>
-        public string? Export(IReadOnlyList<EcgWavePoint> points, long firstSampleIndex, int sampleRateHz)
-        {
-            if (points.Count == 0) return null;
-
-            lock (_lock)
-            {
-                Directory.CreateDirectory(TestDataPaths.EcgCaptureDirectory);
-                var path = Path.Combine(TestDataPaths.EcgCaptureDirectory,
-                    $"ECG波形_导出_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
-                using var writer = new StreamWriter(path, false, Encoding.UTF8);
-                writer.WriteLine(string.Join(',', Header));
-                WriteRowsTo(writer, points, firstSampleIndex, sampleRateHz);
-                _log.Info($"ECG 波形已导出 {points.Count} 个采样点：{path}");
-                return path;
-            }
-        }
-
-        /// <summary>打开目录用：确保目录存在并返回路径</summary>
-        public string EnsureDirectory()
-        {
-            Directory.CreateDirectory(TestDataPaths.EcgCaptureDirectory);
-            return TestDataPaths.EcgCaptureDirectory;
-        }
-
-        private void WriteRows(IReadOnlyList<EcgWavePoint> points, long firstSampleIndex, int sampleRateHz)
-            => WriteRowsTo(_writer!, points, firstSampleIndex, sampleRateHz);
-
-        /// <summary>逐点行：调用方持锁。时间固定 4 位小数（500SPS 下相邻点差 0.002s）</summary>
-        private static void WriteRowsTo(TextWriter writer, IReadOnlyList<EcgWavePoint> points, long firstSampleIndex, int sampleRateHz)
-        {
-            var builder = new StringBuilder(points.Count * 24);
-            for (var i = 0; i < points.Count; i++)
-            {
-                var seconds = (firstSampleIndex + i) / (double)sampleRateHz;
-                builder.Append(seconds.ToString("F4", System.Globalization.CultureInfo.InvariantCulture))
-                       .Append(',').Append(points[i].Adc.ToString(System.Globalization.CultureInfo.InvariantCulture))
-                       .Append(',').Append(points[i].Millivolts.ToString("F3", System.Globalization.CultureInfo.InvariantCulture))
-                       .AppendLine();
-            }
-            writer.Write(builder.ToString());
         }
     }
 }

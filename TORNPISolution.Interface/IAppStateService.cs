@@ -7,12 +7,6 @@ namespace TORNPISolution.Interface
     /// </summary>
     public interface IAppStateService
     {
-        /// <summary>上次停留的工位类别</summary>
-        ModuleCategory LoadLastCategory();
-
-        /// <summary>记住当前停留的工位类别</summary>
-        void SaveLastCategory(ModuleCategory category);
-
         /// <summary>上次停留的工位页面</summary>
         WorkbenchPage LoadLastPage();
 

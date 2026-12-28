@@ -37,7 +37,18 @@ namespace TORNPISolution.Share.Models
         /// <summary>等待一条读码结果的超时（毫秒）；码在视野外或没对准就是等满</summary>
         public int ReadTimeoutMs { get; set; } = 3000;
 
-        /// <summary>这台相机一次触发要收几条条码（视野里摆几个码）：收够就不再触发，收不够则重试几轮；相机只能解一个码时填 1，视野里不止一个码就按实际个数填</summary>
-        public int SlotsPerReader { get; set; } = 2;
+        /// <summary>本读码器读到的第 1 个条码回填的烧录通道号（1～8）；0 表示未单独设置，按清单顺序用默认值（第 1 台=1、第 2 台=3…）</summary>
+        public int FirstChannel { get; set; }
+
+        /// <summary>本读码器读到的第 2 个条码回填的烧录通道号（1～8）；0 表示未单独设置，按清单顺序用默认值（第 1 台=2、第 2 台=4…）</summary>
+        public int SecondChannel { get; set; }
+
+        /// <summary>
+        /// 按清单序号取本读码器负责的两个烧录通道：两个都填了合法值（1～8）就用填的值（允许反序，如 4、3），否则按顺序用默认 2×序号+1、2×序号+2
+        /// </summary>
+        public (int First, int Second) ResolveChannels(int readerIndex)
+            => FirstChannel is >= 1 and <= 8 && SecondChannel is >= 1 and <= 8
+                ? (FirstChannel, SecondChannel)
+                : (readerIndex * 2 + 1, readerIndex * 2 + 2);
     }
 }

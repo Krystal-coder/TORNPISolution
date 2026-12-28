@@ -49,7 +49,7 @@
                     </Grid>
                 </Border>
 
-                <!-- 单板测试 -->
+                <!-- 固件更新 -->
                 <Border Width="260" Style="{StaticResource Style.StationCard}" Margin="18,0,0,0">
                     <Grid>
                         <Grid.RowDefinitions>
@@ -59,16 +59,16 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <materialDesign:PackIcon Grid.Row="0" Kind="Chip" Width="30" Height="30"
+                        <materialDesign:PackIcon Grid.Row="0" Kind="Update" Width="30" Height="30"
                                                  Foreground="{StaticResource Brush.Primary}" HorizontalAlignment="Center"/>
-                        <TextBlock Grid.Row="1" Text="单板测试" FontSize="17" FontWeight="Bold" TextAlignment="Center"
+                        <TextBlock Grid.Row="1" Text="固件更新" FontSize="17" FontWeight="Bold" TextAlignment="Center"
                                    Margin="0,10,0,0" Foreground="{StaticResource Brush.Text.Main}"/>
                         <TextBlock Grid.Row="2" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0"
                                    Style="{StaticResource Style.SubText}" FontSize="12"
-                                   Text="测试单板功能"/>
-                        <Button Grid.Row="3" Content="进入单板测试" Style="{StaticResource Style.PrimaryButton}"
+                                   Text="USB CDC 固件升级"/>
+                        <Button Grid.Row="3" Content="进入固件更新" Style="{StaticResource Style.PrimaryButton}"
                                 HorizontalAlignment="Stretch" Margin="0,12,0,0"
-                                Command="{Binding OpenBoardPageCommand}"/>
+                                Command="{Binding OpenFirmwareUpdatePageCommand}"/>
                     </Grid>
                 </Border>
 

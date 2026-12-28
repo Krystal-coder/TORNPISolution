@@ -1,7 +1,7 @@
 namespace TORNPISolution.Service
 {
     /// <summary>
-    /// 全局测试运行态：整机方案与单板轮次开始/收尾都置位
+    /// 全局测试运行态：整机方案开始/收尾置位
     /// </summary>
     public static class TestRunState
     {

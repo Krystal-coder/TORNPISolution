@@ -248,33 +248,6 @@ namespace TORNPISolution.Service.Communication
             return millivolts;
         }
 
-        /// <summary>成对帧式一个采样点占的字节数：ADC 4 + 电压码值 4（均 int32 小端）</summary>
-        public const int EcgWavePairBytes = 8;
-
-        /// <summary>成对帧式的采样率（SPS）：实机 500 点/秒，与上面文档口径的 250 并存，采集页按这条走</summary>
-        public const int EcgWavePairSampleRate = 500;
-
-        /// <summary>
-        /// 解析 0x8D 的成对帧式：参数区 = N × (int32 LE ADC + int32 LE 电压码值)，电压码值 /100 = mV（1 码值 = 10μV）。
-        /// 不足一组的尾字节丢弃。
-        /// </summary>
-        /// <param name="payload">帧数据区（不含 Func/Ctrl/CRC）</param>
-        /// <returns>按到达顺序排列的采样点；参数区凑不出一组时返回 null</returns>
-        public static EcgWavePoint[]? ParseEcgWavePairs(byte[] payload)
-        {
-            if (payload == null) return null;
-
-            var count = payload.Length / EcgWavePairBytes;
-            if (count == 0) return null;
-
-            var points = new EcgWavePoint[count];
-            for (var i = 0; i < count; i++)
-                points[i] = new EcgWavePoint(
-                    unchecked((int)ReadUInt32LE(payload, i * EcgWavePairBytes)),
-                    unchecked((int)ReadUInt32LE(payload, i * EcgWavePairBytes + 4)) / 100.0);
-            return points;
-        }
-
         // ==================== 加速度采样上报（0x60）====================
 
         /// <summary>0x60 采样帧参数区最短长度：设备序号 4 + X/Y/Z 各 2 + 预留 2 + 设备时标 4（字节）</summary>

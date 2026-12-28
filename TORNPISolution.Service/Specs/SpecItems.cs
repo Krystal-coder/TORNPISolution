@@ -140,64 +140,6 @@ namespace TORNPISolution.Service
         public const string BatteryVoltage = "当前电池电量测量";
         public const string BatteryPercent = "电池百分比获取";
 
-        // -------- B02 产品条码获取（一台读码器收 SlotsPerReader 条，槽位号见 BoardBarcodeSlots） --------
-        /// <summary>槽位条码项名（槽位号从 1 起）：目录构建与执行端上报同用本函数</summary>
-        public static string BarcodeSlot(int slot) => $"产品条码-{slot}";
-
-
-        // -------- B03 蓝牙功能测试（一台网关一个槽位，两项：广播地址与信号强度） --------
-        /// <summary>槽位广播地址项名（槽位号从 1 起）</summary>
-        public static string BluetoothMac(int slot) => $"蓝牙MAC地址-{slot}";
-
-        /// <summary>槽位信号强度项名（测试值 = 本轮采到的均值 dBm）</summary>
-        public static string BluetoothRssi(int slot) => $"蓝牙信号强度-{slot}";
-
-        // -------- B04 综测仪上电（一台已启用综测仪占四个通道，一项一通道回读输出电压） --------
-        /// <summary>通道供电电压项名（槽位号从 1 起，测试值 = 仪器回读的实测电压 mV）</summary>
-        public static string PowerVoltage(int slot) => $"供电电压-{slot}";
-
-        /// <summary>B02 槽位分配：只数已启用的读码器，按清单顺序一台接着占 SlotsPerReader 个槽位（槽位号从 1 起连号）；返回（槽位号, 读码器在清单里的下标, 是该读码器内的第几条），下标供执行端回查参数、不参与命名。</summary>
-        public static IReadOnlyList<(int Slot, int ReaderIndex, int IndexInReader)> BoardBarcodeSlots(InstrumentConnectionConfig config)
-        {
-            var list = new List<(int Slot, int ReaderIndex, int IndexInReader)>();
-            var slot = 0;
-            for (var reader = 0; reader < config.BarcodeReaders.Count; reader++)
-            {
-                if (!config.BarcodeReaders[reader].Enabled) continue;
-                var perReader = Math.Max(1, config.BarcodeReaders[reader].SlotsPerReader);
-                for (var index = 0; index < perReader; index++)
-                    list.Add((++slot, reader, index));
-            }
-            return list;
-        }
-
-        /// <summary>B03 槽位分配：一台已启用网关一个槽位，按清单顺序从 1 起连号（返回 槽位号与清单下标）</summary>
-        public static IReadOnlyList<(int Slot, int GatewayIndex)> BoardBluetoothSlots(InstrumentConnectionConfig config)
-        {
-            var list = new List<(int Slot, int GatewayIndex)>();
-            var slot = 0;
-            for (var gateway = 0; gateway < config.BluetoothGateways.Count; gateway++)
-            {
-                if (!config.BluetoothGateways[gateway].Enabled) continue;
-                list.Add((++slot, gateway));
-            }
-            return list;
-        }
-
-        /// <summary>B04 槽位分配：只数已启用的综测仪，每台按硬件固定的四个通道连着占四个槽位（槽位号从 1 起连号）；返回（槽位号, 综测仪在清单里的下标, 通道号 1~4），后两者供执行端回查参数与下发通道、不参与命名。</summary>
-        public static IReadOnlyList<(int Slot, int TesterIndex, int Channel)> BoardPowerSlots(InstrumentConnectionConfig config)
-        {
-            var list = new List<(int Slot, int TesterIndex, int Channel)>();
-            var slot = 0;
-            for (var tester = 0; tester < config.Cry5242Testers.Count; tester++)
-            {
-                if (!config.Cry5242Testers[tester].Enabled) continue;
-                for (var channel = 1; channel <= Cry5242Settings.ChannelCount; channel++)
-                    list.Add((++slot, tester, channel));
-            }
-            return list;
-        }
-
         // -------- A05 血压静态压力精度（点位清单：目录建项与逐点加压的单一来源）--------
         /// <summary>当前配置勾选的静态压力点（保持配置顺序、去重）：目录建项与逐点加压的唯一口径，项名按点位现算，两边各算一份会对不上名。</summary>
         public static List<double> StaticPressurePoints(InstrumentConnectionConfig config)

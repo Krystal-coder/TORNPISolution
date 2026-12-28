@@ -3,7 +3,7 @@ using TORNPISolution.Share.Models;
 namespace TORNPISolution.Interface
 {
     /// <summary>
-    /// 测试数据服务：整机（未来单板/烧录）测试结果的入库与查询。保存走单事务写 3 张表，失败整体回滚。
+    /// 测试数据服务：整机测试结果的入库与查询。保存走单事务写 3 张表，失败整体回滚。
     /// </summary>
     public interface ITestDataService
     {
