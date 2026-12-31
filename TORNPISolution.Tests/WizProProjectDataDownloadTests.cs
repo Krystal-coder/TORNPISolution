@@ -26,7 +26,7 @@ public class WizProProjectDataDownloadTests
         };
 
         Assert.Equal(
-            "-CP=GD25xQ128x -LF=\"C:\\my data\\ui(1).bin\" -V3 -CH=8",
+            "-CP=GD25xQ128x -LF=\"C:\\my data\\ui(1).bin\" -V3 -ENBLNK -ENERAS -CH=8",
             WizProProjectDataDownloader.BuildArguments(settings));
 
         var spacedChip = new WizProFlashSettings
@@ -36,7 +36,7 @@ public class WizProProjectDataDownloadTests
             ProjectDataChipName = "GD25 x Q128 x",
         };
         Assert.Equal(
-            "-CP=\"GD25 x Q128 x\" -LF=\"C:\\my data\\ui(1).bin\" -V3 -CH=8",
+            "-CP=\"GD25 x Q128 x\" -LF=\"C:\\my data\\ui(1).bin\" -V3 -ENBLNK -ENERAS -CH=8",
             WizProProjectDataDownloader.BuildArguments(spacedChip));
     }
 

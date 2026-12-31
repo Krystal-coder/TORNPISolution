@@ -10,12 +10,13 @@ namespace TORNPISolution.Views
     /// </summary>
     public partial class FlashConfigWindow : Window
     {
-        /// <summary>只有保存成功才算数，其余关窗方式一律当取消</summary>
+        private readonly TORNPISolution.Share.Models.FlashingConfig? _snapshot;
         private bool _saved;
 
         public FlashConfigWindow(FlashingViewModel viewModel)
         {
             DataContext = viewModel;
+            _snapshot = viewModel.CaptureConfigSnapshot();
             InitializeComponent();
         }
 
@@ -30,14 +31,14 @@ namespace TORNPISolution.Views
             Close();
         }
 
-        /// <summary>重新载入</summary>
-        private void Reload_Click(object sender, RoutedEventArgs e) => ViewModel?.ReloadConfigFromDisk();
-
+        /// <summary>关闭：未保存的改动一律放弃，关窗时恢复打开前的配置</summary>
         private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
         protected override void OnClosed(EventArgs e)
         {
-            if (!_saved) ViewModel?.ReloadConfigFromDisk();
+            if (!_saved && ViewModel != null && _snapshot != null)
+                ViewModel.RestoreConfigSnapshot(_snapshot);
+
             base.OnClosed(e);
         }
 

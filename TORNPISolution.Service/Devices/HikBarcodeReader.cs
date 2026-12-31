@@ -34,9 +34,6 @@ namespace TORNPISolution.Service.Devices
         private bool _disposed;
         private bool _singleConnection;
 
-        /// <summary>这台相机是否需要交互握手：建链时探测定下来，不需要时每次触发省掉一次探测等待；真读到请求会重新置回 true</summary>
-        private bool _interactionRequired = true;
-
         public HikBarcodeReader(HikBarcodeReaderSettings settings, ILogService? log = null)
         {
             _settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -72,7 +69,6 @@ namespace TORNPISolution.Service.Devices
                 _trigger = only;
                 _result = only;
                 _singleConnection = true;
-                _interactionRequired = false;
                 _log.Info($"{_settings.Name} 已连接：收发共用 {only.Remote}");
                 return;
             }
@@ -112,7 +108,7 @@ namespace TORNPISolution.Service.Devices
                 _result = result;
                 _singleConnection = false;
                 // 建链时就探一次：交互请求可能是连接级握手，不等它就只能等满一个触发周期
-                _interactionRequired = await HandshakeIfRequestedAsync(trigger, ct).ConfigureAwait(false);
+                await HandshakeIfRequestedAsync(trigger, ct).ConfigureAwait(false);
                 _log.Info($"{_settings.Name} 已连接：结果 {result.Remote}，触发 {trigger.Remote}");
             }
             else
@@ -121,7 +117,6 @@ namespace TORNPISolution.Service.Devices
                 result.Dispose();
                 _result = trigger;
                 _singleConnection = true;
-                _interactionRequired = false;
                 _log.Info($"{_settings.Name} 已连接：触发与结果共用 {trigger.Remote}");
             }
         }
@@ -147,16 +142,47 @@ namespace TORNPISolution.Service.Devices
             {
                 DiscardPendingResults();
                 await trigger.SendAsync(_settings.TriggerText, _settings.TriggerAppendNewLine, ct).ConfigureAwait(false);
-                if (_interactionRequired && !_singleConnection)
+                // 每次触发后都尝试应答触发口上的交互请求：海康相机开了交互后，触发口会先要一轮 hello/world，
+                // 不应答就不推码；建链时那一次 300ms 探测时序容易漏掉，不能只依赖建链结果。
+                // 握手与读结果并行：相机不需要交互时结果先到，立刻取消握手，避免每次白等 300ms。
+                // 单连接（触发=结果）时跳过，避免把结果口的条码帧当交互请求误读；结果口上的交互请求由 ReadResultAsync 处理。
+                Task<bool>? handshakeTask = null;
+                CancellationTokenSource? handshakeCts = null;
+                try
                 {
-                    await HandshakeIfRequestedAsync(trigger, ct).ConfigureAwait(false);
+                    if (!_singleConnection)
+                    {
+                        handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        handshakeTask = HandshakeIfRequestedAsync(trigger, handshakeCts.Token);
+                    }
+                    var code = await ReadResultAsync(budget, ct).ConfigureAwait(false);
+                    if (code == null)
+                    {
+                        _log.Warn($"{_settings.Name} 触发后 {budget}ms 内没读到码");
+                    }
+                    return code;
                 }
-                var code = await ReadResultAsync(budget, ct).ConfigureAwait(false);
-                if (code == null)
+                finally
                 {
-                    _log.Warn($"{_settings.Name} 触发后 {budget}ms 内没读到码");
+                    // 不管读到码、超时还是被取消，都要把并行的握手收干净，避免后台继续占用触发口连接
+                    if (handshakeTask != null)
+                    {
+                        handshakeCts!.Cancel();
+                        try
+                        {
+                            await handshakeTask.ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // 结果先到：取消握手是正常路径
+                        }
+                        catch (Exception ex)
+                        {
+                            _log.Debug($"{_settings.Name} 触发口交互握手失败：{ex.Message}");
+                        }
+                    }
+                    handshakeCts?.Dispose();
                 }
-                return code;
             }
             finally
             {
@@ -213,7 +239,6 @@ namespace TORNPISolution.Service.Devices
                     return null;
                 }
 
-                _interactionRequired = true;
                 await result.SendAsync(_settings.InteractionReplyText, ct: ct).ConfigureAwait(false);
                 _log.Debug($"{_settings.Name} 结果口收到交互请求，已应答 {_settings.InteractionReplyText}");
             }

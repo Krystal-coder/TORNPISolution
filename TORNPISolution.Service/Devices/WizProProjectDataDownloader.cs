@@ -35,7 +35,18 @@ namespace TORNPISolution.Service.Devices
         {
             var chip = settings.ProjectDataChipName.Trim();
             var chipArgument = chip.Contains(' ', StringComparison.Ordinal) ? $"\"{chip}\"" : chip;
-            return $"-CP={chipArgument} -LF=\"{settings.ProjectDataFilePath.Trim()}\" -V3 -CH=8";
+
+            var parts = new List<string>
+            {
+                $"-CP={chipArgument}",
+                $"-LF=\"{settings.ProjectDataFilePath.Trim()}\"",
+                "-V3",
+                "-ENBLNK",
+                "-ENERAS",
+                "-CH=8",
+            };
+
+            return string.Join(" ", parts);
         }
 
         /// <summary>结果文件可能是 UTF-8，也可能是厂商 Delphi 程序按系统 ANSI 写出的中文原因；先按 UTF-8 校验，失败再用系统 ANSI 解。</summary>

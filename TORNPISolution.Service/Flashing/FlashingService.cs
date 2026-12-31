@@ -338,7 +338,7 @@ namespace TORNPISolution.Service.Flashing
             ChannelWork work, WizProFlashSettings settings, Action<ChannelFlashReport>? notify, CancellationToken ct)
         {
             var port = work.Settings.WizProPortName?.Trim() ?? string.Empty;
-            using IWizProProgrammer programmer = new WizProProgrammer(work.Channel, port, settings, _log);
+            using var programmer = new WizProProgrammer(work.Channel, port, settings, _log);
 
             await programmer.OpenAsync(ct).ConfigureAwait(false);
             work.State.Trace.Add($"[{Now()}] 串口 {port} 已打开");
@@ -365,10 +365,32 @@ namespace TORNPISolution.Service.Flashing
             }
             else
             {
-                work.State.Trace.Add($"[{Now()}] 已跳过烧录器自检");
+                work.State.Trace.Add($"[{Now()}] 已跳过烧录器自检（SelfCheckBeforeProgram=false）：请确认烧录器内部工程数据就是当轮版本，否则 0xB1 类失败无法区分是数据还是芯片问题");
+                _log.Warn($"{work.Name} 已跳过烧录器自检，建议在烧录配置里勾上 SelfCheckBeforeProgram，或启用版本一致性检查并填写版本基准");
             }
 
-            return await programmer.ProgramAsync(ProgressFor(work, notify), ct).ConfigureAwait(false);
+            // 版本一致性检查的状态无论自检开不开都要在通道明细里写清楚，现场排查才知道有没有在比对
+            var versionCheckEnabled = settings.EnableVersionConsistencyCheck;
+            var baseline = settings.VersionBaselineChecksumHex?.Trim() ?? string.Empty;
+            if (!versionCheckEnabled)
+            {
+                work.State.Trace.Add($"[{Now()}] 未启用版本一致性检查：状态帧 0x10 的校验和只记入报文，不影响烧写结论");
+            }
+            else if (string.IsNullOrWhiteSpace(baseline))
+            {
+                work.State.Trace.Add($"[{Now()}] 已启用版本一致性检查，但未配置版本基准（VersionBaselineChecksumHex 为空）：烧写结束只告警放行，不自动建立基准");
+                _log.Warn($"{work.Name} 已启用版本一致性检查，但未配置版本基准（VersionBaselineChecksumHex 为空），无法对比");
+            }
+            else
+            {
+                work.State.Trace.Add($"[{Now()}] 已启用版本一致性检查：基准 {baseline}，烧写结束时与状态帧 0x10 返回的校验和对比");
+                _log.Info($"{work.Name} 版本一致性检查已启用，基准 {baseline}");
+            }
+
+            var result = await programmer.ProgramAsync(ProgressFor(work, notify), ct).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(programmer.LastVersionCheckNote))
+                work.State.Trace.Add($"[{Now()}] {programmer.LastVersionCheckNote}");
+            return result;
         }
 
         /// <summary>主控段一路：起命令行工具烧这一路。</summary>

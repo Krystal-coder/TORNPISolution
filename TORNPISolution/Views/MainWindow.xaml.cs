@@ -9,6 +9,7 @@ using System.Windows.Media;
 using Microsoft.Win32;
 using Microsoft.Extensions.DependencyInjection;
 using TORNPISolution.Share.Enum;
+using TORNPISolution.Service;
 using TORNPISolution.ViewModels;
 
 namespace TORNPISolution.Views
@@ -308,6 +309,13 @@ namespace TORNPISolution.Views
         private void MenuHistory_Click(object sender, RoutedEventArgs e)
         {
             new HistoryWindow(App.Services.GetRequiredService<HistoryViewModel>()) { Owner = this }.ShowDialog();
+        }
+
+        /// <summary>文件 → 软件版本配置：修改嵌软版本管控规格（需身份验证，修改后立即生效）</summary>
+        private void MenuSoftwareVersionConfig_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new SoftwareVersionConfigWindow { Owner = this };
+            if (dialog.ShowDialog() == true) ViewModel.RefreshExpectedFirmwareVersionSpec();
         }
 
         /// <summary>文件 → 退出：关闭主窗口退出程序</summary>

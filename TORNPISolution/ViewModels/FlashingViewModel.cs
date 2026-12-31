@@ -62,10 +62,13 @@ namespace TORNPISolution.ViewModels
             $"TORNPISolution v{typeof(FlashingViewModel).Assembly.GetName().Version?.ToString(3) ?? "1.0"}";
                 // FinishRound 重入保护：防止同一轮收尾被触发两次而生成重复报告
         private bool _finishingRound;
-        // 一轮真正跑完（含写记录）后置位，关窗口时靠它等收尾
+        // 一轮真正跑完（含写记录与 PDF 报告）后置位，关窗口时靠它等收尾
         private TaskCompletionSource? _roundDone;
         // 已在等收尾：消息泵期间再进来一次（比如又点一次关闭）不能叠消息泵
         private bool _awaitingWrapUp;
+        // 后台 PDF 生成任务：逐一登记，关窗口收尾时一并等待，避免进程退出把写了一半的报告截断
+        private readonly object _pdfTaskLock = new();
+        private readonly List<Task> _pdfTasks = new();
         // 本轮此刻正在跑的段：单独动作一个、All 串行一个（一段跑完换下一个）、All 开时间切换两个同时在跑；没在跑时为空
         private FlashAction[] _phases = Array.Empty<FlashAction>();
 
@@ -132,6 +135,143 @@ namespace TORNPISolution.ViewModels
 
         /// <summary>正在编辑的配置（XAML 直接绑 Config.WizPro.* / Config.Freqchip.*）</summary>
         public FlashingConfig Config => _config;
+
+        /// <summary>抓一份配置快照供设置窗口未保存关闭时原地回滚（不带走运行态条码/勾选）</summary>
+        public FlashingConfig CaptureConfigSnapshot() => CloneConfig(_config);
+
+        /// <summary>
+        /// 把快照逐字段写回现行配置对象，保持卡片与绑定持有的对象引用不变；
+        /// 未保存关闭配置窗口时调用，保证界面与开轮前的自动落盘都回到打开窗口前的值。
+        /// </summary>
+        public void RestoreConfigSnapshot(FlashingConfig snapshot)
+        {
+            ArgumentNullException.ThrowIfNull(snapshot);
+
+            _config.RequireBarcode = snapshot.RequireBarcode;
+            _config.EnablePhaseOverlap = snapshot.EnablePhaseOverlap;
+            _config.PhaseOverlapSeconds = snapshot.PhaseOverlapSeconds;
+            _config.UseGoogolReset = snapshot.UseGoogolReset;
+            _config.ResetPulseMs = snapshot.ResetPulseMs;
+
+            CopyWizPro(snapshot.WizPro, _config.WizPro);
+
+            _config.Freqchip.Mode = snapshot.Freqchip.Mode;
+            _config.Freqchip.ToolPath = snapshot.Freqchip.ToolPath;
+            _config.Freqchip.FirmwarePath = snapshot.Freqchip.FirmwarePath;
+            _config.Freqchip.Chip = snapshot.Freqchip.Chip;
+            _config.Freqchip.HandshakeTimeoutSeconds = snapshot.Freqchip.HandshakeTimeoutSeconds;
+            _config.Freqchip.BaudRate = snapshot.Freqchip.BaudRate;
+            _config.Freqchip.EraseSize = snapshot.Freqchip.EraseSize;
+            _config.Freqchip.ProcessTimeoutMs = snapshot.Freqchip.ProcessTimeoutMs;
+            CopySlq(snapshot.Freqchip.Slq, _config.Freqchip.Slq);
+
+            var count = Math.Min(_config.Channels.Count, snapshot.Channels.Count);
+            for (var i = 0; i < count; i++)
+            {
+                var source = snapshot.Channels[i];
+                var settings = _config.Channels[i];
+
+                var card = Channels.FirstOrDefault(c => c.Channel == i + 1);
+                if (card == null)
+                {
+                    settings.Name = source.Name;
+                    settings.WizProPortName = source.WizProPortName;
+                    settings.FreqchipPortName = source.FreqchipPortName;
+                    continue;
+                }
+
+                // 走卡片属性写回：会同步内部设置对象并触发界面绑定刷新，运行态 Barcode 保持不变；
+                // 不能先改 settings，否则卡片属性判定“值没变”就不发通知，界面停在旧位号上
+                card.Name = source.Name;
+                card.WizProPortName = source.WizProPortName;
+                card.FreqchipPortName = source.FreqchipPortName;
+            }
+
+            OnPropertyChanged(nameof(Config));
+            OnPropertyChanged(nameof(RequireBarcode));
+            OnPropertyChanged(nameof(UseGoogolReset));
+            OnPropertyChanged(nameof(IsFreqchipCommandLineMode));
+            OnPropertyChanged(nameof(IsFreqchipBurnerMode));
+            foreach (var card in Channels) card.RaiseFreqchipPortChanged();
+            ApplyBarcodeVisibility();
+            ValidateConfig();
+        }
+
+        private static FlashingConfig CloneConfig(FlashingConfig source) => new()
+        {
+            Channels = source.Channels.Select(c => new FlashChannelSettings
+            {
+                Name = c.Name,
+                WizProPortName = c.WizProPortName,
+                FreqchipPortName = c.FreqchipPortName,
+            }).ToList(),
+            RequireBarcode = source.RequireBarcode,
+            EnablePhaseOverlap = source.EnablePhaseOverlap,
+            PhaseOverlapSeconds = source.PhaseOverlapSeconds,
+            UseGoogolReset = source.UseGoogolReset,
+            ResetPulseMs = source.ResetPulseMs,
+            WizPro = new WizProFlashSettings
+            {
+                BaudRate = source.WizPro.BaudRate,
+                DataBits = source.WizPro.DataBits,
+                StopBits = source.WizPro.StopBits,
+                ResponseTimeoutMs = source.WizPro.ResponseTimeoutMs,
+                ProgramTimeoutMs = source.WizPro.ProgramTimeoutMs,
+                SelfCheckBeforeProgram = source.WizPro.SelfCheckBeforeProgram,
+                ProjectDataToolPath = source.WizPro.ProjectDataToolPath,
+                ProjectDataFilePath = source.WizPro.ProjectDataFilePath,
+                ProjectDataChipName = source.WizPro.ProjectDataChipName,
+                EnableVersionConsistencyCheck = source.WizPro.EnableVersionConsistencyCheck,
+                VersionBaselineChecksumHex = source.WizPro.VersionBaselineChecksumHex,
+            },
+            Freqchip = new FreqchipFlashSettings
+            {
+                Mode = source.Freqchip.Mode,
+                ToolPath = source.Freqchip.ToolPath,
+                FirmwarePath = source.Freqchip.FirmwarePath,
+                Chip = source.Freqchip.Chip,
+                HandshakeTimeoutSeconds = source.Freqchip.HandshakeTimeoutSeconds,
+                BaudRate = source.Freqchip.BaudRate,
+                EraseSize = source.Freqchip.EraseSize,
+                ProcessTimeoutMs = source.Freqchip.ProcessTimeoutMs,
+                Slq = new SlqFlashSettings
+                {
+                    ToolPath = source.Freqchip.Slq.ToolPath,
+                    FirmwarePath = source.Freqchip.Slq.FirmwarePath,
+                    PortName = source.Freqchip.Slq.PortName,
+                    BaudRate = source.Freqchip.Slq.BaudRate,
+                    Core = source.Freqchip.Slq.Core,
+                    ImportBeforeBurn = source.Freqchip.Slq.ImportBeforeBurn,
+                    BurnTimeoutSeconds = source.Freqchip.Slq.BurnTimeoutSeconds,
+                },
+            },
+        };
+
+        private static void CopyWizPro(WizProFlashSettings source, WizProFlashSettings target)
+        {
+            target.BaudRate = source.BaudRate;
+            target.DataBits = source.DataBits;
+            target.StopBits = source.StopBits;
+            target.ResponseTimeoutMs = source.ResponseTimeoutMs;
+            target.ProgramTimeoutMs = source.ProgramTimeoutMs;
+            target.SelfCheckBeforeProgram = source.SelfCheckBeforeProgram;
+            target.ProjectDataToolPath = source.ProjectDataToolPath;
+            target.ProjectDataFilePath = source.ProjectDataFilePath;
+            target.ProjectDataChipName = source.ProjectDataChipName;
+            target.EnableVersionConsistencyCheck = source.EnableVersionConsistencyCheck;
+            target.VersionBaselineChecksumHex = source.VersionBaselineChecksumHex;
+        }
+
+        private static void CopySlq(SlqFlashSettings source, SlqFlashSettings target)
+        {
+            target.ToolPath = source.ToolPath;
+            target.FirmwarePath = source.FirmwarePath;
+            target.PortName = source.PortName;
+            target.BaudRate = source.BaudRate;
+            target.Core = source.Core;
+            target.ImportBeforeBurn = source.ImportBeforeBurn;
+            target.BurnTimeoutSeconds = source.BurnTimeoutSeconds;
+        }
 
         /// <summary>是否启用条码校验：勾上后参烧的每一路都必须扫过条码，否则不允许开始（关掉时与原来完全一致）</summary>
         public bool RequireBarcode
@@ -727,12 +867,19 @@ namespace TORNPISolution.ViewModels
 
                 if (!SaveConfigCore(quiet: true)) return;
 
+                // 开轮前立即重置上一轮结果：扫码期间卡片不再残留旧的红绿状态
+                ResetResults();
+                _pending.Clear();
+
                 if (Config.RequireBarcode && !await ScanChannelsAsync(targets)) return;
 
-                _roundBarcodes = targets
-                    .Where(t => _cardsByChannel.TryGetValue(t, out var card)
-                        && !string.IsNullOrWhiteSpace(card.Barcode))
-                    .ToDictionary(t => t, t => _cardsByChannel[t].Barcode);
+                // 只有本轮真实扫了码才把条码写进记录；关闭条码校验时卡片上保留的是上一颗的旧条码，不能带进本轮
+                _roundBarcodes = _config.RequireBarcode
+                    ? targets
+                        .Where(t => _cardsByChannel.TryGetValue(t, out var card)
+                            && !string.IsNullOrWhiteSpace(card.Barcode))
+                        .ToDictionary(t => t, t => _cardsByChannel[t].Barcode)
+                    : new Dictionary<int, string>();
 
                 var issues = BuildIssues(targets);
                 if (issues.Count > 0)
@@ -742,7 +889,6 @@ namespace TORNPISolution.ViewModels
                     return;
                 }
 
-                ResetResults();
                 _phases = Array.Empty<FlashAction>();
                 var startedAt = DateTime.Now;
                 _roundStartedAt = startedAt;
@@ -969,7 +1115,7 @@ namespace TORNPISolution.ViewModels
                 FlushPending();
                 _roundWatch?.Stop();
                 ExportRoundCsv();          // 烧录完立刻生成 CSV（含取消/异常收尾）
-                ExportRoundPdf();          // 卡片此刻是落定结果，先出报告再清条码
+                ExportRoundPdf();          // 卡片此刻是落定结果；条码保留在卡片上用于显示
                 _roundTargets = Array.Empty<int>();
                 _roundCts?.Dispose();
                 _roundCts = null;
@@ -978,12 +1124,6 @@ namespace TORNPISolution.ViewModels
                 foreach (var card in Channels) card.IsBusy = false;
                 IsRunning = false;
                 FlashRunState.SetRunning(false);
-
-                // 一轮收完清条码：下一颗产品必须重新扫，上一颗的码不能带到下一颗上
-                if (_config.RequireBarcode)
-                {
-                    foreach (var card in Channels) card.Barcode = string.Empty;
-                }
 
                 RecomputeSummary();
                 OnPropertyChanged(nameof(RoundElapsedText));
@@ -999,38 +1139,87 @@ namespace TORNPISolution.ViewModels
         }
 
         /// <summary>
-        /// 关窗口前调用：先请求停止，再泵送 UI 消息等本轮收尾（杀工具进程、关串口、写记录）跑完；等到超时也放行，不拦住用户。
+        /// 关窗口前调用：先请求停止，再泵送 UI 消息等本轮收尾（杀工具进程、关串口、写记录、生成 PDF）跑完；等到超时也放行，不拦住用户。
         /// 不等就退进程，富芮坤工具会作为孤儿进程继续占着那一路的 COM，下一次开软件只看到"打开串口失败"，却查不出是谁占着。
         /// </summary>
         public void StopAndAwaitWrapUp(int timeoutMs = 10_000)
         {
-            if (!IsRunning || _awaitingWrapUp) return;
+            if (_awaitingWrapUp) return;
+
+            var pending = _roundDone;
+            var hasPdf = false;
+            lock (_pdfTaskLock) hasPdf = _pdfTasks.Count > 0;
+            if (!IsRunning && pending == null && !hasPdf) return;
             _awaitingWrapUp = true;
 
             try
             {
-                _log.Info("===== 关闭窗口：先请求停止烧录，等本轮收尾 =====");
-                _roundCts?.Cancel();
-
-                var pending = _roundDone;
-                if (pending == null || pending.Task.IsCompleted) return;
+                if (IsRunning)
+                {
+                    _log.Info("===== 关闭窗口：先请求停止烧录，等本轮收尾 =====");
+                    _roundCts?.Cancel();
+                }
 
                 var dispatcher = Application.Current?.Dispatcher;
                 if (dispatcher == null) return;
 
                 // 两个回调都排回 UI 线程，避开"退出标志比 PushFrame 先生效"的抢时间
                 var frame = new DispatcherFrame();
-                pending.Task.ContinueWith(_ => dispatcher.Invoke(() => frame.Continue = false), TaskScheduler.Default);
+                var waitTask = WaitForRoundAndPdfAsync(pending);
+                waitTask.ContinueWith(_ => dispatcher.Invoke(() => frame.Continue = false), TaskScheduler.Default);
                 _ = Task.Delay(timeoutMs).ContinueWith(_ => dispatcher.Invoke(() => frame.Continue = false), TaskScheduler.Default);
                 Dispatcher.PushFrame(frame);
 
-                if (IsRunning)
-                    _log.Warn($"烧录轮收尾等待 {timeoutMs / 1000}s 仍未完成，不阻拦退出；工具进程可能还占着那几路的串口");
+                if (!waitTask.IsCompleted)
+                    _log.Warn($"烧录轮收尾等待 {timeoutMs / 1000}s 仍未完成，不阻拦退出；工具进程可能还占着那几路的串口，PDF 可能还没写完");
             }
             finally
             {
                 _awaitingWrapUp = false;
             }
+        }
+
+        /// <summary>等本轮任务收尾，再等它启动的全部 PDF 生成任务结束</summary>
+        private async Task WaitForRoundAndPdfAsync(TaskCompletionSource? pending)
+        {
+            if (pending != null) await pending.Task.ConfigureAwait(false);
+
+            while (true)
+            {
+                Task[] tasks;
+                lock (_pdfTaskLock)
+                {
+                    _pdfTasks.RemoveAll(t => t.IsCompleted);
+                    tasks = _pdfTasks.ToArray();
+                }
+                if (tasks.Length == 0) return;
+
+                try { await Task.WhenAll(tasks).ConfigureAwait(false); }
+                catch { /* 每个 PDF 任务内部已记日志，这里只负责等完 */ }
+            }
+        }
+
+        /// <summary>登记一个后台 PDF 生成任务：退出前会被等待，完成后自动从清单移除</summary>
+        private void TrackPdfTask(IFlashReportService reportService, FlashRoundReport report, string subDirectory)
+        {
+            var task = Task.Run(() =>
+            {
+                try
+                {
+                    var path = reportService.ExportRound(report, subDirectory);
+                    if (!string.IsNullOrEmpty(path)) _log.Info($"烧录 PDF 已生成（{subDirectory}）：{path}");
+                }
+                catch (Exception ex)
+                {
+                    _log.Error($"烧录 PDF 生成失败（{subDirectory}）：{ex.Message}", ex);
+                }
+            });
+
+            lock (_pdfTaskLock) _pdfTasks.Add(task);
+            _ = task.ContinueWith(t =>
+            {
+                lock (_pdfTaskLock) _pdfTasks.Remove(t);
+            }, TaskScheduler.Default);
         }
 
         /// <summary>
@@ -1058,21 +1247,55 @@ namespace TORNPISolution.ViewModels
 
             try
             {
-                var channels = Channels
+                var allChannels = Channels
                     .Where(c => _roundTargets.Contains(c.Channel))
                     .Select(BuildChannelReport)
                     .OfType<FlashChannelReport>()
                     .ToList();
-                if (channels.Count == 0)
+                if (allChannels.Count == 0)
                 {
                     _log.Warn("烧录 PDF 未生成：本轮没有可写入的通道");
                     return;
                 }
 
-                var report = new FlashRoundReport(
-                    RoundId, _roundStartedAt, DateTime.Now, BuildRoundModeText(), SoftwareVersion, channels);
-                _ = Task.Run(() => _pdfReport.ExportRound(report));
-                _log.Info($"烧录 PDF 已提交生成：轮次 {RoundId}，{channels.Count} 路");
+                var reportService = _pdfReport;
+
+                // 1. 整体报告：全部通道（无论成功失败）
+                var allReport = new FlashRoundReport(
+                    RoundId, _roundStartedAt, DateTime.Now, BuildRoundModeText(), SoftwareVersion, allChannels);
+                TrackPdfTask(reportService, allReport, "All");
+
+                // 2. 仅成功通道报告
+                var passChannels = allChannels
+                    .Where(c =>
+                    {
+                        var card = Channels.FirstOrDefault(ch => ch.Channel == c.Channel);
+                        return card != null && card.Success == true;
+                    })
+                    .ToList();
+                if (passChannels.Count > 0)
+                {
+                    var passReport = new FlashRoundReport(
+                        RoundId, _roundStartedAt, DateTime.Now, BuildRoundModeText(), SoftwareVersion, passChannels);
+                    TrackPdfTask(reportService, passReport, "Pass");
+                }
+
+                // 3. 仅明确失败通道报告：跳过/取消/未完成不算失败，只出现在 All 里
+                var failChannels = allChannels
+                    .Where(c =>
+                    {
+                        var card = Channels.FirstOrDefault(ch => ch.Channel == c.Channel);
+                        return card != null && card.Stage == FlashStage.Failed;
+                    })
+                    .ToList();
+                if (failChannels.Count > 0)
+                {
+                    var failReport = new FlashRoundReport(
+                        RoundId, _roundStartedAt, DateTime.Now, BuildRoundModeText(), SoftwareVersion, failChannels);
+                    TrackPdfTask(reportService, failReport, "Fail");
+                }
+
+                _log.Info($"烧录 PDF 已提交生成：轮次 {RoundId}，全部 {allChannels.Count} 路，成功 {passChannels.Count} 路，失败 {failChannels.Count} 路");
             }
             catch (Exception ex)
             {
@@ -1126,7 +1349,7 @@ namespace TORNPISolution.ViewModels
         }
 
         /// <summary>把一张卡片的落定结果转成报告里的一路：本轮没显示的段不写，Idle 段按跳过记并写清原因</summary>
-        private static FlashChannelReport? BuildChannelReport(FlashChannelCardViewModel card)
+        private FlashChannelReport? BuildChannelReport(FlashChannelCardViewModel card)
         {
             var actions = new List<FlashActionReport>();
             var previousStage = FlashStage.Idle;
@@ -1152,9 +1375,14 @@ namespace TORNPISolution.ViewModels
                     row.RawLog.ToArray()));
             }
 
+            // 报告里的条码取本轮扫码结果：关闭条码校验时卡片上保留的是上一颗的旧条码，不能写进本轮报告
+            var barcode = _roundBarcodes != null && _roundBarcodes.TryGetValue(card.Channel, out var code)
+                ? code
+                : string.Empty;
+
             return actions.Count == 0
                 ? null
-                : new FlashChannelReport(card.Channel, card.Name, card.Barcode, actions);
+                : new FlashChannelReport(card.Channel, card.Name, barcode, actions);
         }
 
         /// <summary>报告页头的作业模式文案：与界面当前这一档一致</summary>
@@ -1219,6 +1447,7 @@ namespace TORNPISolution.ViewModels
             try
             {
                 _configService.Save(_config);
+                OnPropertyChanged(nameof(Config));
                 OnPropertyChanged(nameof(UseGoogolReset));
                 ValidateConfig();
                 if (!quiet) StatusText = $"配置已保存（{_config.Channels.Count} 路）";
@@ -1236,18 +1465,8 @@ namespace TORNPISolution.ViewModels
             }
         }
 
-        /// <summary>按盘上的配置重建通道清单（配置窗里的“重新载入”与没保存就关窗都走这里）</summary>
-        private void ReloadConfig()
-        {
-            LoadConfig();
-            StatusText = "已按盘上配置重建通道清单";
-        }
-
         /// <summary>配置对话框（全局参数或通道配置）点确定时走这里：落盘、重拼校验、刷串口列表。</summary>
         public bool SaveConfigFromDialog() => SaveConfigCore(quiet: false);
-
-        /// <summary>配置对话框里的“重新载入”：丢掉没保存的改动，按盘上那份重建</summary>
-        public void ReloadConfigFromDisk() => ReloadConfig();
 
         /// <summary>某一行的串口或参与开关改了：马上重查一遍配置问题，让「烧录配置 → 通道配置」那页的红字同步更新。卡片实例在轮次之间不变，只在 <see cref="LoadConfig"/> 重建那一次挂上来；旧卡片连着它的委托一起被回收，不用手动摘。</summary>
         private void OnCardConfigChanged(object? sender, PropertyChangedEventArgs e)
@@ -1297,6 +1516,14 @@ namespace TORNPISolution.ViewModels
                 .Select(c => (c.Channel, c.Title, Port: c.WizProPortName)), livePorts);
             CheckPortGroup(issues, "主控烧录串口", needFreq && !burnerMode, rows
                 .Select(c => (c.Channel, c.Title, Port: c.FreqchipPortName)), livePorts);
+
+            // WizPro 版本基准校验和若填写，必须是 8 位十六进制；否则版本对比永远不通过、白配置
+            if (needWiz && Config.WizPro.EnableVersionConsistencyCheck && !string.IsNullOrWhiteSpace(Config.WizPro.VersionBaselineChecksumHex))
+            {
+                var hex = Config.WizPro.VersionBaselineChecksumHex.Trim();
+                if (hex.Length != 8 || !hex.All(c => (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f')))
+                    issues.Add($"WizPro 版本基准校验和需为 8 位十六进制（如 1F1DA006），当前填了 '{hex}'");
+            }
 
             if (needWiz && needFreq && !burnerMode && Config.EnablePhaseOverlap)
             {

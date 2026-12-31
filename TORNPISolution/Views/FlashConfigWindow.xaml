@@ -163,7 +163,7 @@
                                     </StackPanel>
                                 </Grid>
                                 <TextBlock Style="{StaticResource Style.HintWrap}" Margin="0,6,0,0"
-                                           Text="只下载工程数据到烧录器，不改变现有 APRG 烧写流程；固定使用 -V3 -CH=8。下载时不要开烧。"/>
+                                           Text="只下载工程数据到烧录器，不改变现有 APRG 烧写流程；固定使用 -V3 -ENBLNK -ENERAS -CH=8。下载时不要开烧。"/>
                             </StackPanel>
                         </Border>
 
@@ -432,6 +432,19 @@
                                           Content="启动烧写前先做一次烧录器复位自检（REST）"/>
                                 <TextBlock Style="{StaticResource Style.HintWrap}" Margin="22,6,0,0"
                                            Text="工程数据是厂商上位机下载进烧录器的，本程序不知道里面现在是哪一版：自检能当场把旧数据拦下来。不勾就直接发启动烧写，快一点，但万一里面还是上一版，它会把残留烧完照样回成功码，整批看着全 PASS 实则没更新——只有确认过内部数据就是当轮版本时才建议关。"/>
+
+                                <CheckBox x:Name="VersionCheckBox" Style="{StaticResource Style.CfgCheck}" Margin="0,12,0,0"
+                                          IsChecked="{Binding Config.WizPro.EnableVersionConsistencyCheck}"
+                                          Content="启用烧录器内部数据版本一致性检查（烧写结束后与基准校验和对比）"/>
+                                <StackPanel Orientation="Horizontal" Margin="22,8,0,0">
+                                    <TextBlock Text="基准校验和（8 位十六进制）" Style="{StaticResource Style.CellLabel}" VerticalAlignment="Center"/>
+                                    <TextBox Style="{StaticResource Style.CfgBox}" Width="180" Margin="8,0,0,0"
+                                             VerticalContentAlignment="Center"
+                                             IsEnabled="{Binding IsChecked, ElementName=VersionCheckBox}"
+                                             Text="{Binding Config.WizPro.VersionBaselineChecksumHex, UpdateSourceTrigger=PropertyChanged}"/>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Style.HintWrap}" Margin="22,6,0,0"
+                                           Text="基准从厂商上位机下载完成后的 CRC/ACC 校验和获取，填 8 位十六进制（如 1F1DA006）。留空时只告警放行、不自动建立基准；不一致会判本轮失败。"/>
                             </StackPanel>
                         </Border>
 
@@ -524,9 +537,6 @@
 
             <Button DockPanel.Dock="Right" Content="关闭" Style="{StaticResource Style.ToolButton}"
                     Margin="10,0,0,0" Click="Close_Click" IsCancel="True"/>
-            <Button DockPanel.Dock="Right" Content="重新载入" Style="{StaticResource Style.ToolButton}"
-                    Margin="10,0,0,0" Click="Reload_Click"
-                    ToolTip="按盘上的 flashing.json 重读（界面上没保存的改动会被覆盖）"/>
             <Button DockPanel.Dock="Right" Content="保存" Style="{StaticResource Style.PrimaryButton}"
                     Click="Save_Click"
                     ToolTip="写进 flashing.json；开烧前页面也会自动保存一次，但改完就关掉的人应该手动点这一下"/>

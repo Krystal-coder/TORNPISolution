@@ -459,6 +459,21 @@ namespace TORNPISolution.ViewModels
             FillLibraryModules();
         }
 
+        /// <summary>嵌软版本管控规格修改后刷新模块库与方案内对应项的规格显示</summary>
+        public void RefreshExpectedFirmwareVersionSpec()
+        {
+            RefreshModuleCatalog();
+            foreach (var module in PlanModules)
+            {
+                foreach (var item in module.Items)
+                {
+                    if (item.Name != SpecItems.ProductFirmwareVersion) continue;
+                    item.Model.SpecText = TORNPISolution.Service.Spec.ExpectedFirmwareVersion;
+                    item.RefreshSpecText();
+                }
+            }
+        }
+
         /// <summary>全量快照：整机模块目录项，按 Id 查模块（方案加载、方案内重建）</summary>
         private void BuildCatalog()
         {

@@ -25,6 +25,7 @@ namespace TORNPISolution
             base.OnStartup(e);
             _log.Info("========== 应用启动 ==========");
 
+            Spec.LoadExpectedFirmwareVersion();
             Services = ConfigureServices();
 
             DispatcherUnhandledException += (_, args) =>

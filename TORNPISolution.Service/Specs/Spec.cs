@@ -1,3 +1,4 @@
+using System.Text.Json;
 using TORNPISolution.Interface;
 using TORNPISolution.Share.Enum;
 using TORNPISolution.Share.Models;
@@ -21,8 +22,44 @@ namespace TORNPISolution.Service
             _items = items;
         }
 
-        /// <summary>嵌软版本管控规格（A16“产品信息获取(嵌软版本)”项的规格与判定唯一来源）：产品读回版本与它不一致判 FAIL（防烧录老版本）；版本升级时只改这一处，规格列显示与判定同步生效。</summary>
-        public const string ExpectedFirmwareVersion = "V0.1.0.TOR.P264501";
+        /// <summary>嵌软版本管控规格（A16“产品信息获取(嵌软版本)”项的规格与判定唯一来源）：产品读回版本与它不一致判 FAIL（防烧录老版本）。
+        /// 版本升级时可通过身份验证页面修改此值，修改后立即生效并写入 Config\software_version.json，重启后沿用。</summary>
+        public static string ExpectedFirmwareVersion { get; set; } = "V0.1.0.TOR.P264501";
+
+        private static readonly string ExpectedFirmwareVersionPath =
+            Path.Combine(AppContext.BaseDirectory, "Config", "software_version.json");
+
+        /// <summary>启动时读取持久化的嵌软版本管控规格；文件不存在或内容无效时沿用默认值</summary>
+        public static void LoadExpectedFirmwareVersion()
+        {
+            try
+            {
+                if (!File.Exists(ExpectedFirmwareVersionPath)) return;
+
+                using var doc = JsonDocument.Parse(File.ReadAllText(ExpectedFirmwareVersionPath));
+                if (!doc.RootElement.TryGetProperty(nameof(ExpectedFirmwareVersion), out var value)) return;
+
+                var text = value.GetString()?.Trim();
+                if (!string.IsNullOrWhiteSpace(text)) ExpectedFirmwareVersion = text;
+            }
+            catch (Exception ex)
+            {
+                new LogService(nameof(Spec)).Warn($"读取软件版本配置失败，继续使用默认值：{ex.Message}");
+            }
+        }
+
+        /// <summary>保存嵌软版本管控规格到 Config\software_version.json</summary>
+        public static void SaveExpectedFirmwareVersion(string version)
+        {
+            var text = version?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(text))
+                throw new ArgumentException("版本号不能为空", nameof(version));
+
+            Directory.CreateDirectory(Path.GetDirectoryName(ExpectedFirmwareVersionPath)!);
+            var json = JsonSerializer.Serialize(new { ExpectedFirmwareVersion = text },
+                new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(ExpectedFirmwareVersionPath, json);
+        }
 
         public const string FirmwareStatus = "03-00";
         /// <summary>模块目录：仅整机工位，按书写顺序（顺序即新建方案时的默认顺序，可拖拽调整）。新增模块在整机分部文件里写 Build 方法并加进清单，别改本方法。</summary>

@@ -96,6 +96,21 @@ namespace TORNPISolution.Share.Models
 
         /// <summary>工程数据对应的芯片型号（命令行 -CP），需与厂商上位机“选择芯片”菜单中的名称一致</summary>
         public string ProjectDataChipName { get; set; } = string.Empty;
+
+        /// <summary>
+        /// 启用烧录器内部数据版本一致性检查：勾上后，烧写过程中从状态帧 0x10（状态码2=0x01 为 CRC+ACC、=0x02 为 ACC32）
+        /// 取出烧录器内部已下载数据的 4 字节校验和，烧写结束时与本轮基准值 <see cref="VersionBaselineChecksumHex"/> 对比，
+        /// 不一致则判定失败，避免“下载显示OK、烧录器自检通过，却烧了旧版残留数据”导致产品校验失败的假合格。
+        /// 不勾则维持原流程，只把该校验和记进 Trace 供事后排查。0xE0 是当前 SN，不参与校验和。
+        /// </summary>
+        public bool EnableVersionConsistencyCheck { get; set; } = false;
+
+        /// <summary>
+        /// 本轮工程数据的期望校验和（8位十六进制，如 "1F1DA006"）。留空且启用了一致性检查时，
+        /// 只告警放行、不判失败，也不会自动以首帧建立基准；需人工从下载/烧写明细中取得校验和并填到这里。
+        /// 可从厂商上位机下载日志中的 ACC32 / CRC32 行获取，或由工艺文件固定下来。
+        /// </summary>
+        public string VersionBaselineChecksumHex { get; set; } = string.Empty;
     }
 
     /// <summary>

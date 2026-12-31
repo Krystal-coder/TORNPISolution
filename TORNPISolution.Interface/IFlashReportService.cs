@@ -11,7 +11,7 @@ namespace TORNPISolution.Interface
         /// <summary>报告所在目录（Config\FlashRecords\Pdf）</summary>
         string StorageDirectory { get; }
 
-        /// <summary>导出一轮报告，文件名 = flash-轮次号.pdf；成功返回全路径，失败返回 null</summary>
-        string? ExportRound(FlashRoundReport report);
+        /// <summary>导出一轮报告，文件名 = flash-轮次号.pdf；subDirectory 为空时保存到根目录，否则保存到子目录；成功返回全路径，失败返回 null</summary>
+        string? ExportRound(FlashRoundReport report, string? subDirectory = null);
     }
 }

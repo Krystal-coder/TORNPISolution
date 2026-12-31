@@ -56,6 +56,26 @@ namespace TORNPISolution.Service.Devices
         private readonly string _tag;
         private SerialClient? _client;
         private bool _disposed;
+        /// <summary>本轮烧写中状态帧 0x10（状态码2=0x01/0x02）带回的 4 字节校验和（CRC+ACC / ACC32），十六进制无分隔符，用于和期望值对比</summary>
+        private string? _receivedChecksumHex;
+
+        /// <summary>最近一次烧写结束时版本一致性检查的结论说明：供上层写入当前通道的明细时间线</summary>
+        public string? LastVersionCheckNote { get; private set; }
+
+        /// <summary>版本一致性检查结论</summary>
+        public enum VersionCheckResult
+        {
+            /// <summary>未启用检查</summary>
+            Disabled,
+            /// <summary>启用但未收到 0x10 校验和</summary>
+            MissingChecksum,
+            /// <summary>启用但未配置基准</summary>
+            MissingBaseline,
+            /// <summary>校验和与基准一致</summary>
+            Matched,
+            /// <summary>校验和与基准不一致</summary>
+            Mismatch,
+        }
 
         public WizProProgrammer(int channel, string portName, WizProFlashSettings settings, ILogService? log = null)
         {
@@ -113,7 +133,9 @@ namespace TORNPISolution.Service.Devices
             while (Environment.TickCount64 < deadline)
             {
                 ct.ThrowIfCancellationRequested();
-                var frame = ReadFrame(client, deadline, trace, ct);
+                var remainingMs = (int)(deadline - Environment.TickCount64);
+                if (remainingMs <= 0) break;
+                var frame = ReadFrame(client, remainingMs, trace, ct);
                 if (frame == null) continue;
 
                 trace.Add($"RX {Hex(frame)}");
@@ -144,7 +166,9 @@ namespace TORNPISolution.Service.Devices
             while (Environment.TickCount64 < deadline)
             {
                 ct.ThrowIfCancellationRequested();
-                var frame = ReadFrame(client, deadline, trace, ct);
+                var remainingMs = (int)(deadline - Environment.TickCount64);
+                if (remainingMs <= 0) break;
+                var frame = ReadFrame(client, remainingMs, trace, ct);
                 if (frame == null) continue;
 
                 trace.Add($"RX {Hex(frame)}");
@@ -171,6 +195,8 @@ namespace TORNPISolution.Service.Devices
         {
             var client = RequireClient();
             var trace = new List<string>();
+            _receivedChecksumHex = null;
+            LastVersionCheckNote = null;
 
             Send(client, StartProgramPayload, trace, ct);
             // WizPro 烧 SPI Flash 不需要目标板复位：这一步已经是"启动烧写"，界面按烧写中显示，
@@ -182,20 +208,65 @@ namespace TORNPISolution.Service.Devices
             {
                 ct.ThrowIfCancellationRequested();
 
-                var frame = ReadFrame(client, deadline, trace, ct);
+                var remainingMs = (int)(deadline - Environment.TickCount64);
+                if (remainingMs <= 0) break;
+                var frame = ReadFrame(client, remainingMs, trace, ct);
                 if (frame == null) continue;
                 trace.Add($"RX {Hex(frame)}");
 
                 if (!TryReadStatus(frame, out var state1, out var state2, out var data)) continue;
 
-                // 结束帧：状态码2 是 0x06 就成，否则它本身就是错误代码（厂商没给错误码对照表，只能原样带出）
+                // 状态码1 = 0xE0 是烧录器回读的当前 SN（工程数据里配的那组），只记明细供事后核对，不参与校验和与判定
+                if (state1 == 0xE0)
+                {
+                    var sn = BitConverter.ToString(data);
+                    trace.Add($"RX 当前 SN：{sn}");
+                    _log.Info($"{_tag} 当前 SN：{sn}");
+                }
+
+                // 结束帧：状态码2 是 0x06 就成，否则它本身就是错误代码
                 if (state1 is StateDone1 or StateDone2 or StateDone3)
                 {
-                    FlushTrace(trace);
-                    if (state2 == DoneOk) return FlashResult.Ok($"烧写完成（成功码 0x{state2:X2}）", trace);
+                    if (state2 == DoneOk)
+                    {
+                        // 版本一致性检查：只有勾上 EnableVersionConsistencyCheck 才做对比。
+                        // 校验和取自烧写过程中状态帧 0x10（状态码2=0x01 为 CRC+ACC，=0x02 为 ACC32）。
+                        var baseline = _settings.VersionBaselineChecksumHex?.Trim();
+                        var check = EvaluateVersionConsistency(
+                            _settings.EnableVersionConsistencyCheck, _receivedChecksumHex, baseline);
+                        switch (check)
+                        {
+                            case VersionCheckResult.MissingChecksum:
+                                LastVersionCheckNote = "启用了版本一致性检查，但未收到状态帧 0x10 的校验和（状态码2=0x01/0x02），无法对比，按成功返回";
+                                _log.Warn($"{_tag} {LastVersionCheckNote}");
+                                trace.Add(LastVersionCheckNote);
+                                break;
+                            case VersionCheckResult.MissingBaseline:
+                                // 基准为空时不自动建立（避免跨轮污染和并发竞态），只告警放行、不 Fail
+                                LastVersionCheckNote = "启用了版本一致性检查，但未配置版本基准（VersionBaselineChecksumHex 为空），无法对比，按成功返回（不自动建立基准）";
+                                _log.Warn($"{_tag} {LastVersionCheckNote}");
+                                trace.Add(LastVersionCheckNote);
+                                break;
+                            case VersionCheckResult.Mismatch:
+                                LastVersionCheckNote = $"数据版本不一致：基准校验和 {baseline}，烧录器回读 {_receivedChecksumHex}";
+                                trace.Add(LastVersionCheckNote);
+                                FlushTrace(trace);
+                                return FlashResult.Fail(
+                                    $"烧写结束帧成功，但数据版本不一致：基准校验和 {baseline}，烧录器回读 {_receivedChecksumHex}。烧录器内部不是当轮下载的工程数据，请用厂商上位机重新下载工程数据后再烧",
+                                    state2, FlashStage.Failed, trace);
+                            case VersionCheckResult.Matched:
+                                LastVersionCheckNote = $"版本一致性检查通过：校验和 {_receivedChecksumHex}";
+                                trace.Add(LastVersionCheckNote);
+                                _log.Info($"{_tag} {LastVersionCheckNote}");
+                                break;
+                        }
+                        FlushTrace(trace);
+                        return FlashResult.Ok($"烧写完成（应答正常 ACK，0x{state2:X2}）", trace);
+                    }
 
                     var hint = ErrorHint(state2);
-                    return FlashResult.Fail($"烧写失败，错误代码 0x{state2:X2}{hint}（厂商未提供完整错误码对照表，原始帧见明细）",
+                    FlushTrace(trace);
+                    return FlashResult.Fail($"烧写失败，错误代码 0x{state2:X2}{hint}",
                         state2, FlashStage.Failed, trace);
                 }
 
@@ -221,9 +292,9 @@ namespace TORNPISolution.Service.Devices
                 // 0x10 的状态码2 为 0x01/0x02 时，这 4 字节是烧录器内部已下载数据的校验和（CRC+ACC / ACC32）：
                 // 拿它和厂商上位机下载完显示的值对一遍，就能确认里面确实是刚下的那一版工程。
                 // 厂商没写这 4 字节的字节序，这里原样带出、不做换算，免得对不上时反过来怀疑数据。
-                if (state1 == StateEnter && state2 is 0x01 or 0x02)
+                if (TryGetChecksumFromState(state1, state2, data, out var checksumHex, out var label))
                 {
-                    var label = state2 == 0x02 ? "ACC32" : "CRC+ACC";
+                    _receivedChecksumHex = checksumHex;
                     var line = $"烧录器内部数据校验和（{label}）：{BitConverter.ToString(data)}";
                     trace.Add($"RX {line}");
                     _log.Info($"{_tag} {line}");
@@ -290,12 +361,13 @@ namespace TORNPISolution.Service.Devices
         /// 攒出一帧完整数据（定界符到定界符）并还原转义，超时返回 null；相邻两帧之间可能连着两个定界符（前一帧尾兼后一帧头时只有一个），内容为空就接着攒。
         /// 一帧攒到超过上限还没等到结束符，说明波特率或转义口径对不上，丢掉重来并留一条日志。
         /// </summary>
-        private List<byte>? ReadFrame(SerialClient client, long deadlineMs, List<string> trace, CancellationToken ct)
+        private List<byte>? ReadFrame(SerialClient client, int frameTimeoutMs, List<string> trace, CancellationToken ct)
         {
             var body = new List<byte>();
             var inFrame = false;
+            var startTick = Environment.TickCount64;
 
-            while (Environment.TickCount64 < deadlineMs)
+            while (Environment.TickCount64 - startTick < frameTimeoutMs)
             {
                 ct.ThrowIfCancellationRequested();
 
@@ -354,14 +426,41 @@ namespace TORNPISolution.Service.Devices
             return true;
         }
 
-        /// <summary>结束帧状态码2 失败时补一句现场最常见的排查方向：厂商没给全错误码对照表，这里只做提示、不改判定</summary>
+        /// <summary>结束帧状态码2 失败时按官方说明补提示，不改判定</summary>
         private static string ErrorHint(byte state2) => state2 switch
         {
-            0xE0 => "：芯片没接触或座子空（RV5 里 0xE0 是读芯片校验和的帧，落到结束码多是读不到芯片），先查压紧、方向和排线",
-            0x6F => "：烧录结果 NG（对应状态帧 Prg NG），先看前面擦除/写入有没有告警",
-            0xFF => "：芯片未就绪，重新压紧座子再试",
+            0xB1 => "：内部校验错误",
+            0xE0 => "：编程接口错误(无芯片或无响应)",
+            0x6F => "：烧录结果 NG（对应状态帧 Prg NG）",
             _ => string.Empty,
         };
+
+        /// <summary>
+        /// 从状态帧取本轮内部数据校验和：只有状态码1=0x10（进入烧写模式）且状态码2=0x01（CRC+ACC）或 0x02（ACC32）时，
+        /// 数据 4 字节才是校验和；0xE0 是当前 SN，不参与校验和。厂商未规定字节序，按收到的原顺序转 8 位十六进制。
+        /// </summary>
+        public static bool TryGetChecksumFromState(byte state1, byte state2, byte[] data, out string checksumHex, out string label)
+        {
+            checksumHex = string.Empty;
+            label = string.Empty;
+            if (state1 != StateEnter || state2 is not (0x01 or 0x02)) return false;
+            if (data.Length < 4) return false;
+
+            checksumHex = BitConverter.ToString(data, 0, 4).Replace("-", string.Empty);
+            label = state2 == 0x02 ? "ACC32" : "CRC+ACC";
+            return true;
+        }
+
+        /// <summary>版本一致性比较：空基准按“未配置”放行，比较前统一去空白并忽略大小写</summary>
+        public static VersionCheckResult EvaluateVersionConsistency(bool enabled, string? receivedChecksumHex, string? baselineChecksumHex)
+        {
+            if (!enabled) return VersionCheckResult.Disabled;
+            if (string.IsNullOrWhiteSpace(receivedChecksumHex)) return VersionCheckResult.MissingChecksum;
+            if (string.IsNullOrWhiteSpace(baselineChecksumHex)) return VersionCheckResult.MissingBaseline;
+            return string.Equals(receivedChecksumHex.Trim(), baselineChecksumHex.Trim(), StringComparison.OrdinalIgnoreCase)
+                ? VersionCheckResult.Matched
+                : VersionCheckResult.Mismatch;
+        }
 
         /// <summary>状态码1 翻译成界面阶段与文案（文档没列的状态码按进行中处理，原文进 Trace）</summary>
         private static (FlashStage Stage, string Text) DescribeState(byte state1) => state1 switch
@@ -372,6 +471,7 @@ namespace TORNPISolution.Service.Devices
             StateWrite => (FlashStage.Programming, "写主 Flash 数据区"),
             StateWriteAux => (FlashStage.Programming, "写 EEP 或用户数据区"),
             StateVerify => (FlashStage.Verifying, "校验主数据区"),
+            0xE0 => (FlashStage.Verifying, "读取当前 SN"),
             _ => (FlashStage.Programming, $"烧录进行中（状态码 0x{state1:X2}）"),
         };
 

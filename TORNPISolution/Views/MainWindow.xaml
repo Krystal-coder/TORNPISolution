@@ -195,6 +195,11 @@
                                 <materialDesign:PackIcon Kind="History" Width="18" Height="18" Margin="0"/>
                             </MenuItem.Icon>
                         </MenuItem>
+                        <MenuItem Header="软件版本配置" Click="MenuSoftwareVersionConfig_Click" Style="{StaticResource Style.Menu.SubItem}">
+                            <MenuItem.Icon>
+                                <materialDesign:PackIcon Kind="Tag" Width="18" Height="18" Margin="0"/>
+                            </MenuItem.Icon>
+                        </MenuItem>
                         <Separator Style="{StaticResource Style.Menu.Separator}"/>
                         <MenuItem Header="退出" Click="MenuExit_Click" Style="{StaticResource Style.Menu.SubItem}">
                             <MenuItem.Icon>

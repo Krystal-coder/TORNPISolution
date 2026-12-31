@@ -31,14 +31,17 @@ namespace TORNPISolution.Service.Flashing
         public string StorageDirectory => StorageRoot;
 
         /// <inheritdoc/>
-        public string? ExportRound(FlashRoundReport report)
+        public string? ExportRound(FlashRoundReport report, string? subDirectory = null)
         {
             if (report == null || report.Channels.Count == 0) return null;
 
             try
             {
-                Directory.CreateDirectory(StorageRoot);
-                var path = Path.Combine(StorageRoot, $"flash-{SanitizeFileName(report.RoundId)}.pdf");
+                var targetDir = subDirectory == null
+                    ? StorageRoot
+                    : Path.Combine(StorageRoot, subDirectory);
+                Directory.CreateDirectory(targetDir);
+                var path = Path.Combine(targetDir, $"flash-{SanitizeFileName(report.RoundId)}.pdf");
                 BuildDocument(report).GeneratePdf(path);
                 _log.Info($"烧录报告已生成：{path}");
                 return path;
@@ -98,13 +101,20 @@ namespace TORNPISolution.Service.Flashing
             _ => ("#FFF3E0", "#EF6C00"),
         };
 
+        /// <summary>
+        /// 整路是否判成功（与界面卡片同一口径）：本轮显示的每一段都落定且都成功才算成功。
+        /// 取消、跳过、未完成或任一段失败一律不算成功；PDF 的 Pass/Fail 分档与整路判定共用这一条规则。
+        /// </summary>
+        public static bool IsChannelSuccess(FlashChannelReport channel)
+            => channel.Actions.Count > 0 && channel.Actions.All(a => a.Stage == FlashStage.Succeeded);
+
         /// <summary>整路判定与界面卡片同一口径：有一段没过就是没过；都跳过才算跳过；取消单列</summary>
         private static string ChannelVerdict(FlashChannelReport channel)
         {
             var actions = channel.Actions;
             if (actions.Count == 0) return "跳过";
             if (actions.Any(a => a.Stage == FlashStage.Failed)) return "失败";
-            if (actions.All(a => a.Stage == FlashStage.Succeeded)) return "成功";
+            if (IsChannelSuccess(channel)) return "成功";
             if (actions.All(a => a.Stage is FlashStage.Skipped or FlashStage.Idle)) return "跳过";
             if (actions.Any(a => a.Stage == FlashStage.Canceled)) return "取消";
             return "未完成";

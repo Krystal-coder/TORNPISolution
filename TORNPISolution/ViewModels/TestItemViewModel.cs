@@ -157,6 +157,9 @@ namespace TORNPISolution.ViewModels
                     ? $"{LowerLimit:0.###} ~ {UpperLimit:0.###} {Unit} *"
                     : $"{LowerLimit:0.###} ~ {UpperLimit:0.###} {Unit}");
 
+        /// <summary>底层规格文本被外部修改后刷新界面绑定</summary>
+        public void RefreshSpecText() => OnPropertyChanged(nameof(SpecText));
+
         /// <summary>测试值（null 表示未测试）</summary>
         public double? MeasuredValue
         {
